@@ -27,10 +27,20 @@ class ResolutionStore:
                     value TEXT,
                     note TEXT,
                     role TEXT NOT NULL,
-                    at TEXT NOT NULL
+                    at TEXT NOT NULL,
+                    file TEXT,
+                    sha256 TEXT
                 );
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(audit_events)")
+            }
+            if "file" not in columns:
+                connection.execute("ALTER TABLE audit_events ADD COLUMN file TEXT")
+            if "sha256" not in columns:
+                connection.execute("ALTER TABLE audit_events ADD COLUMN sha256 TEXT")
 
     @contextmanager
     def _connect(self):
@@ -105,6 +115,15 @@ class ResolutionStore:
                 (issue_id, role, at),
             )
 
+    def source_uploaded(self, file: str, sha256: str, role: str) -> None:
+        at = datetime.now(UTC).isoformat()
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO audit_events(issue_id, action, value, note, role, at, file, sha256) "
+                "VALUES(?, 'source_uploaded', ?, NULL, ?, ?, ?, ?)",
+                (file, json.dumps(sha256), role, at, file, sha256),
+            )
+
     def reset(self) -> None:
         with self._connect() as connection:
             connection.execute("DELETE FROM resolutions")
@@ -120,6 +139,8 @@ class ResolutionStore:
             "note": row["note"],
             "role": row["role"],
             "at": row["at"],
+            "file": row["file"],
+            "sha256": row["sha256"],
         }
 
 
@@ -128,3 +149,10 @@ def default_db_path() -> Path:
     if configured:
         return Path(configured).expanduser().resolve()
     return Path(__file__).resolve().parents[1] / "var" / "talentops.db"
+
+
+def default_upload_dir() -> Path:
+    configured = os.getenv("UPLOAD_DIR")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return default_db_path().parent / "uploads"

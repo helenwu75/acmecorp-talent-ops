@@ -388,6 +388,38 @@ def overview(
             row["level"],
         ),
     )[:5]
+    candidate_ids = {row["candidate_id"] for row in scoped_candidates}
+    hr_confirmed = _hr_confirmed(
+        data,
+        statuses,
+        resolutions,
+        as_of_date,
+        candidate_ids,
+    )
+    offer_log_accepted = [
+        offer
+        for offer in data.tables[OFFER_FILE]
+        if offer["candidate_id"] in candidate_ids and offer["offer_status"] == "Accepted"
+    ]
+    due_to_start = sum(
+        (start_date := _as_date(offer["start_date"])) is not None
+        and start_date <= as_of_date
+        for offer in offer_log_accepted
+    )
+    checks = [
+        {
+            "rule": rule,
+            "label": definition[0],
+            "severity": definition[1],
+            "owner": definition[3],
+            "open": sum(
+                issue["rule"] == rule and issue["status"] == "open"
+                for issue in scoped_issues
+            ),
+            "total": sum(issue["rule"] == rule for issue in scoped_issues),
+        }
+        for rule, definition in RULES.items()
+    ]
     return {
         "kpis": {
             "reported_hires": sum(
@@ -397,13 +429,7 @@ def overview(
                 statuses.get(row["candidate_id"]) == "Hired"
                 for row in scoped_candidates
             ),
-            "hr_confirmed_starts": _hr_confirmed(
-                data,
-                statuses,
-                resolutions,
-                as_of_date,
-                {row["candidate_id"] for row in scoped_candidates},
-            ),
+            "hr_confirmed_starts": hr_confirmed,
             "open_issues": severity_counts,
             "open_seats": sum(row["open"] for row in plan_rows),
             "overdue_seats": sum(
@@ -417,6 +443,18 @@ def overview(
             mask_issue(viewer, _issue_summary(issue))
             for issue in _top_issues(open_issues, 6)
         ],
+        "hire_bridge": {
+            "pipeline_hired": sum(
+                row["disposition"] == "Hired" for row in scoped_candidates
+            ),
+            "offer_conflicts_open": sum(
+                issue["rule"] == "OFFER_STATUS_CONFLICT" for issue in open_issues
+            ),
+            "offer_log_accepted": len(offer_log_accepted),
+            "due_to_start": due_to_start,
+            "hr_confirmed": hr_confirmed,
+        },
+        "checks": checks,
         "upcoming_starts": upcoming,
         "plan_risks": plan_risks,
         "stuck_candidates": stuck[:8],
@@ -512,6 +550,56 @@ def candidates(
             continue
         result.append(summary)
     result.sort(key=lambda row: (row["candidate_name"].lower(), row["candidate_id"]))
+    return result
+
+
+def candidate_export_rows(
+    data: SourceData,
+    issues: list[dict[str, Any]],
+    resolutions: dict[str, dict[str, Any]],
+    viewer: Viewer,
+    filters: dict[str, Any],
+) -> list[dict[str, Any]]:
+    offer_fields = (
+        "offer_date",
+        "start_date",
+        "offer_status",
+        "base_salary",
+        "bonus_target_pct",
+        "bonus_target_usd",
+        "commission_plan",
+        "commission_detail",
+        "ote_usd",
+        "equity_grant_usd",
+        "signing_bonus_usd",
+    )
+    offers = _offer_for_candidate(data)
+    result = []
+    for candidate in candidates(data, issues, resolutions, viewer, filters):
+        offer = offers.get(candidate["candidate_id"])
+        offer_data = {
+            key: offer.get(source_key) if offer else None
+            for key, source_key in (
+                ("offer_date", "offer_date"),
+                ("start_date", "start_date"),
+                ("offer_status", "offer_status"),
+                ("base_salary", "base_salary_usd"),
+                ("bonus_target_pct", "bonus_target_pct"),
+                ("bonus_target_usd", "bonus_target_usd"),
+                ("commission_plan", "commission_plan"),
+                ("commission_detail", "commission_detail"),
+                ("ote_usd", "ote_usd"),
+                ("equity_grant_usd", "equity_grant_usd"),
+                ("signing_bonus_usd", "signing_bonus_usd"),
+            )
+        }
+        visible_offer = masked_object(viewer, offer_data, COMPENSATION_FIELDS)
+        result.append(
+            {
+                **{key: value for key, value in candidate.items() if key != "masked"},
+                **{key: visible_offer[key] for key in offer_fields},
+            }
+        )
     return result
 
 
@@ -995,4 +1083,29 @@ def meta(data: SourceData, as_of_date: date) -> dict[str, Any]:
             }
             for rule, value in RULES.items()
         ],
+    }
+
+
+def source_files(data: SourceData, issues: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "files": [
+            {
+                "file": source["file"],
+                "kind": "csv" if source["file"].endswith(".csv") else "letter",
+                "rows": source["rows"],
+                "sha256": source["sha256"],
+                "loaded_at": source["loaded_at"],
+                "origin": source["origin"],
+                "uploaded_at": source["uploaded_at"],
+                "open_issues": sum(
+                    issue["status"] == "open"
+                    and any(
+                        (evidence.get("source") or {}).get("file") == source["file"]
+                        for evidence in issue["evidence"]
+                    )
+                    for issue in issues
+                ),
+            }
+            for source in data.metadata
+        ]
     }

@@ -97,6 +97,27 @@ def test_offer_status_resolution_updates_trusted_hires_and_audit(client: TestCli
     assert [event["action"] for event in audit[:2]] == ["reopen", "select_option"]
 
 
+def test_overview_top_issues_round_robin_rules(client: TestClient):
+    overview = client.get("/api/overview").json()
+    assert [issue["rule"] for issue in overview["top_issues"][:2]] == [
+        "OFFER_STATUS_CONFLICT",
+        "HR_HIRE_ATS_CONFLICT",
+    ]
+
+
+def test_candidate_letter_clauses_are_deduplicated_and_normalized(client: TestClient):
+    c0002_letter = client.get("/api/candidates/C0002").json()["letter"]
+    assert "Commission:" not in " ".join(c0002_letter["clauses"])
+    assert "uncapped" in c0002_letter["clauses"]
+    assert "uncapped" in c0002_letter["variable_text"]
+    assert any("repayment obligation" in clause for clause in c0002_letter["clauses"])
+    assert all(clause == " ".join(clause.split()) for clause in c0002_letter["clauses"])
+
+    c0007_letter = client.get("/api/candidates/C0007").json()["letter"]
+    assert any("accelerated vesting" in clause for clause in c0007_letter["clauses"])
+    assert any("repayment obligation" in clause for clause in c0007_letter["clauses"])
+
+
 def test_resolution_validation_and_role_permissions(client: TestClient):
     issue_id = client.get(
         "/api/issues", params={"rule": "OFFER_STATUS_CONFLICT"}
@@ -140,6 +161,45 @@ def test_hiring_plan_contract_values(client: TestClient):
     )
     assert marketing_l4["active_candidates"] == 0
     assert marketing_l4["status"] == "critical"
+
+
+def test_hiring_manager_plan_uses_global_metrics_and_scoped_departments(
+    client: TestClient,
+):
+    headers = {"X-View-As": "hiring_manager", "X-Manager": "Alex Rivera"}
+    manager_candidates = client.get("/api/candidates", headers=headers).json()
+    manager_departments = {candidate["department"] for candidate in manager_candidates}
+    assert "Engineering" in manager_departments
+
+    people_ops_plan = client.get("/api/hiring-plan").json()
+    manager_plan = client.get("/api/hiring-plan", headers=headers).json()
+    planned_departments = {row["department"] for row in people_ops_plan["rows"]}
+    expected_departments = manager_departments & planned_departments
+    assert {row["department"] for row in manager_plan["rows"]} == expected_departments
+    assert {
+        row["department"] for row in manager_plan["by_department"]
+    } == expected_departments
+
+    manager_engineering_l2 = next(
+        row
+        for row in manager_plan["rows"]
+        if row["department"] == "Engineering" and row["level"] == "L2"
+    )
+    people_ops_engineering_l2 = next(
+        row
+        for row in people_ops_plan["rows"]
+        if row["department"] == "Engineering" and row["level"] == "L2"
+    )
+    assert manager_engineering_l2["coverage_ratio"] == people_ops_engineering_l2[
+        "coverage_ratio"
+    ]
+
+    overview = client.get("/api/overview", headers=headers).json()
+    assert all(
+        row["department"] in expected_departments for row in overview["plan_risks"]
+    )
+    assert overview["kpis"]["open_seats"] == manager_plan["totals"]["open"]
+    assert overview["kpis"]["overdue_seats"] == manager_plan["totals"]["overdue_open"]
 
 
 def test_role_scope_and_masking(client: TestClient):

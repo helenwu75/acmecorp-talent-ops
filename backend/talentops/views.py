@@ -103,6 +103,40 @@ def _scoped_issues(
     return [issue for issue in issues if issue_allowed(viewer, issue)]
 
 
+def _top_issues(issues: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    rule_order = {rule: index for index, rule in enumerate(RULES)}
+    ordered = sorted(
+        issues,
+        key=lambda issue: (
+            SEVERITY_ORDER[issue["severity"]],
+            rule_order[issue["rule"]],
+            issue["id"],
+        ),
+    )
+    by_rule: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    rule_sequence = []
+    for issue in ordered:
+        rule = issue["rule"]
+        if rule not in by_rule:
+            rule_sequence.append(rule)
+        by_rule[rule].append(issue)
+
+    result = []
+    index = 0
+    while len(result) < limit:
+        selected = False
+        for rule in rule_sequence:
+            if index < len(by_rule[rule]):
+                result.append(by_rule[rule][index])
+                selected = True
+                if len(result) == limit:
+                    break
+        if not selected:
+            break
+        index += 1
+    return result
+
+
 def _hr_confirmed(
     data: SourceData,
     statuses: dict[str, str],
@@ -146,7 +180,10 @@ def _plan_rows(
     statuses: dict[str, str],
     viewer: Viewer,
 ) -> list[dict[str, Any]]:
-    candidates = _candidate_rows(data, viewer)
+    candidates = data.tables[PIPELINE_FILE]
+    manager_departments = {
+        candidate["department"] for candidate in _candidate_rows(data, viewer)
+    }
     offers = _offer_for_candidate(data)
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for candidate in candidates:
@@ -154,6 +191,8 @@ def _plan_rows(
 
     rows = []
     for plan in data.tables[PLAN_FILE]:
+        if viewer.role == "hiring_manager" and plan["department"] not in manager_departments:
+            continue
         key = (plan["department"], plan["level"])
         matching = grouped[key]
         active = [row for row in matching if row["disposition"] == "Active"]
@@ -366,11 +405,9 @@ def overview(
                 {row["candidate_id"] for row in scoped_candidates},
             ),
             "open_issues": severity_counts,
-            "open_seats": sum(row["open_seats"] for row in data.tables[PLAN_FILE]),
+            "open_seats": sum(row["open"] for row in plan_rows),
             "overdue_seats": sum(
-                row["open_seats"]
-                for row in data.tables[PLAN_FILE]
-                if (_as_date(row["target_start_date"]) or as_of_date) < as_of_date
+                row["open"] for row in plan_rows if row["overdue"]
             ),
             "active_candidates": sum(
                 row["disposition"] == "Active" for row in scoped_candidates
@@ -378,10 +415,7 @@ def overview(
         },
         "top_issues": [
             mask_issue(viewer, _issue_summary(issue))
-            for issue in sorted(
-                open_issues,
-                key=lambda item: (SEVERITY_ORDER[item["severity"]], item["id"]),
-            )[:6]
+            for issue in _top_issues(open_issues, 6)
         ],
         "upcoming_starts": upcoming,
         "plan_risks": plan_risks,
@@ -611,6 +645,19 @@ def _offer_view(data: SourceData, offer: dict[str, Any]) -> dict[str, Any]:
 
 
 def _letter_view(letter: dict[str, Any]) -> dict[str, Any]:
+    clauses = []
+    variable_line = letter["lines"].get("variable")
+    for clause, line_number in zip(
+        letter["clauses"], letter["lines"]["clauses"], strict=True
+    ):
+        if line_number == variable_line:
+            clauses.extend(
+                normalized
+                for normalized in (" ".join(part.split()) for part in clause.split(";"))
+                if "uncapped" in normalized.lower()
+            )
+        else:
+            clauses.append(" ".join(clause.split()))
     return {
         "file": letter["file"],
         "offer_date": letter["offer_date"],
@@ -622,7 +669,7 @@ def _letter_view(letter: dict[str, Any]) -> dict[str, Any]:
         "ote_usd": letter["ote_usd"],
         "equity_usd": letter["equity_usd"],
         "signing_bonus_usd": letter["signing_bonus_usd"],
-        "clauses": letter["clauses"],
+        "clauses": clauses,
         "text": letter["text"],
         "masked": [],
     }

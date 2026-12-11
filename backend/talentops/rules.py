@@ -5,7 +5,7 @@ from datetime import date
 from typing import Any, Callable
 
 from talentops.sources import SourceData
-from talentops.trusted import linked_employee_ids, trusted_statuses
+from talentops.trusted import trusted_statuses
 
 RULES = {
     "OFFER_STATUS_CONFLICT": (
@@ -294,7 +294,6 @@ def accepted_not_in_hr(
             or start_date > as_of_date
         ):
             continue
-        linked = linked_employee_ids(candidate_id, resolutions, offer["offer_id"])
         if candidate["candidate_name"] in by_name:
             continue
         nearby = []

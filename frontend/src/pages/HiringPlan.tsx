@@ -1,192 +1,179 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
-import { MaskedValue, PageHeader, Panel, PlanStatusTag, QueryState, Section, Select, Stat } from '../components/ui'
-import { cx, td, tdNum, th, thNum } from '../components/styles'
+import { Link, useSearchParams } from 'react-router'
+import { DataTable, Hint, MaskedValue, PageHeader, Panel, PlanStatusLabel, QueryState, Select, type Column } from '../components/ui'
+import { cx } from '../components/styles'
 import { date, DRIVER_LABELS, moneyCompact, num, ratio } from '../format'
-import type { HiringPlan, PlanRow } from '../types'
+import type { DeptPlan, HiringPlan, PlanRow } from '../types'
 import { useApi } from '../hooks'
 
-const STATUS_ORDER = { critical: 0, at_risk: 1, on_track: 2, filled: 3 }
+type Row = { kind: 'dept'; d: DeptPlan; budgetMasked: boolean } | { kind: 'row'; r: PlanRow }
 
-function CoverageBar({ open, committed }: { open: number; committed: number }) {
-  if (open === 0) return <span className="text-muted">—</span>
-  const share = Math.min(committed / open, 1)
-  return (
-    <div className="flex items-center gap-2" aria-hidden>
-      <div className="h-1.5 w-20 bg-sunk">
-        <div className={cx('h-full', share >= 1 ? 'bg-ok' : share >= 0.5 ? 'bg-high' : 'bg-crit')} style={{ width: `${share * 100}%` }} />
-      </div>
-    </div>
-  )
+const dash = <span className="text-muted">—</span>
+
+function columns(plan: HiringPlan): Column<Row>[] {
+  const t = plan.totals
+  return [
+    { key: 'department', header: 'Department', render: (x) => (x.kind === 'dept' ? x.d.department : ''), className: 'whitespace-nowrap', footer: 'Total' },
+    {
+      key: 'level',
+      header: 'Level',
+      render: (x) =>
+        x.kind === 'dept' ? (
+          <span className="text-muted">All</span>
+        ) : (
+          <Link
+            to={`/candidates?department=${encodeURIComponent(x.r.department)}&level=${x.r.level}&trusted_status=Active`}
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            {x.r.level}
+          </Link>
+        ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (x) =>
+        x.kind === 'row' ? (
+          x.r.drivers.length ? (
+            <Hint hint={x.r.drivers.map((d) => DRIVER_LABELS[d]).join(', ')}>
+              <PlanStatusLabel status={x.r.status} />
+            </Hint>
+          ) : (
+            <PlanStatusLabel status={x.r.status} />
+          )
+        ) : null,
+    },
+    { key: 'priority', header: 'Priority', render: (x) => (x.kind === 'row' ? x.r.priority : null) },
+    {
+      key: 'target',
+      header: 'Target',
+      render: (x) =>
+        x.kind === 'row' ? (
+          <span className="whitespace-nowrap tabular">
+            {date(x.r.target_start_date)}
+            {x.r.overdue && <span className="text-high"> · {x.r.days_overdue}d late</span>}
+          </span>
+        ) : null,
+    },
+    { key: 'approved', header: 'Approved', align: 'right', render: (x) => num(x.kind === 'dept' ? x.d.approved : x.r.approved), footer: num(t.approved) },
+    {
+      key: 'filled',
+      header: 'Filled',
+      hint: 'From the plan file. HR events have no seat ID to check it against.',
+      align: 'right',
+      render: (x) => num(x.kind === 'dept' ? x.d.filled : x.r.filled),
+      footer: num(t.filled),
+    },
+    { key: 'open', header: 'Open', align: 'right', render: (x) => num(x.kind === 'dept' ? x.d.open : x.r.open), footer: num(t.open) },
+    {
+      key: 'overdue',
+      header: 'Past target',
+      align: 'right',
+      render: (x) => {
+        const n = x.kind === 'dept' ? x.d.overdue_open : x.r.overdue ? x.r.open : 0
+        return <span className={cx(n > 0 && 'text-high')}>{num(n)}</span>
+      },
+      footer: num(t.overdue_open),
+    },
+    {
+      key: 'active',
+      header: 'Active',
+      hint: 'Candidates still in process for this department and level',
+      align: 'right',
+      render: (x) => (x.kind === 'row' ? <span className={cx(x.r.open > 0 && x.r.active_candidates === 0 && 'text-crit')}>{num(x.r.active_candidates)}</span> : null),
+    },
+    {
+      key: 'committed',
+      header: 'Committed',
+      hint: 'Active candidates plus accepted offers that start later',
+      align: 'right',
+      render: (x) => num(x.kind === 'dept' ? x.d.committed : x.r.committed),
+      footer: num(t.committed),
+    },
+    {
+      key: 'coverage',
+      header: 'Coverage',
+      hint: 'Committed candidates per open seat',
+      align: 'right',
+      render: (x) => {
+        const v = x.kind === 'dept' ? x.d.coverage_ratio : x.r.coverage_ratio
+        return v == null ? dash : <span className={cx(v < 1 && 'text-crit')}>{ratio(v)}</span>
+      },
+      footer: ratio(t.open ? t.committed / t.open : null),
+    },
+    {
+      key: 'budget',
+      header: 'Budget',
+      align: 'right',
+      render: (x) =>
+        x.kind === 'dept' ? (
+          x.budgetMasked ? dash : moneyCompact(x.d.annual_budget_usd)
+        ) : (
+          <MaskedValue field="annual_budget_usd" masked={x.r.masked}>
+            {moneyCompact(x.r.annual_budget_usd)}
+          </MaskedValue>
+        ),
+    },
+  ]
 }
 
 export default function HiringPlanPage() {
   const query = useApi<HiringPlan>('/hiring-plan')
-  const [department, setDepartment] = useState('')
-  const [status, setStatus] = useState('')
+  const [params, setParams] = useSearchParams()
+  const department = params.get('department') ?? ''
+  const status = params.get('status') ?? ''
+  const set = (key: string, val: string) => {
+    const next = new URLSearchParams(params)
+    if (val) next.set(key, val)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
+  const t = query.data?.totals
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Hiring Plan"
-        lede="Approved seats against the candidates who could fill them. Committed = active candidates plus accepted offers starting after the as-of date, matched by department and level."
+        meta={t && `${num(t.approved)} approved · ${num(t.filled)} filled · ${num(t.open)} open · ${num(t.overdue_open)} past target`}
       />
-      <QueryState query={query} rows={12}>
-        {(plan) => <PlanBody plan={plan} department={department} setDepartment={setDepartment} status={status} setStatus={setStatus} />}
+      <QueryState query={query} rows={14}>
+        {(plan) => {
+          const budgetMasked = plan.rows.some((r) => r.masked.includes('annual_budget_usd'))
+          const rows: Row[] = plan.by_department
+            .filter((d) => !department || d.department === department)
+            .flatMap((d) => {
+              const levels = plan.rows.filter((r) => r.department === d.department && (!status || r.status === status))
+              if (status && levels.length === 0) return []
+              return [{ kind: 'dept' as const, d, budgetMasked }, ...levels.map((r) => ({ kind: 'row' as const, r }))]
+            })
+          return (
+            <>
+              <div className="flex flex-wrap items-end gap-3">
+                <Select label="Department" value={department} onChange={(e) => set('department', e.target.value)} options={[['', 'All'], ...plan.by_department.map((d) => d.department)]} />
+                <Select
+                  label="Status"
+                  value={status}
+                  onChange={(e) => set('status', e.target.value)}
+                  options={[
+                    ['', 'All'],
+                    ['critical', 'Critical'],
+                    ['at_risk', 'At risk'],
+                    ['on_track', 'On track'],
+                    ['filled', 'Filled'],
+                  ]}
+                />
+              </div>
+              <Panel>
+                <DataTable
+                  columns={columns(plan)}
+                  rows={rows}
+                  rowKey={(x) => (x.kind === 'dept' ? x.d.department : `${x.r.department}-${x.r.level}`)}
+                  rowClassName={(x) => x.kind === 'dept' && 'bg-sunk font-medium'}
+                />
+              </Panel>
+            </>
+          )
+        }}
       </QueryState>
     </div>
-  )
-}
-
-function PlanBody({
-  plan,
-  department,
-  setDepartment,
-  status,
-  setStatus,
-}: {
-  plan: HiringPlan
-  department: string
-  setDepartment: (v: string) => void
-  status: string
-  setStatus: (v: string) => void
-}) {
-  const t = plan.totals
-  const rows = useMemo(
-    () =>
-      plan.rows
-        .filter((r) => (!department || r.department === department) && (!status || r.status === status))
-        .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || b.open - b.committed - (a.open - a.committed)),
-    [plan.rows, department, status],
-  )
-  const budgetMasked = plan.rows.some((r: PlanRow) => r.masked.includes('annual_budget_usd'))
-
-  return (
-    <>
-      <Panel className="grid grid-cols-2 md:grid-cols-4 md:divide-x md:divide-rule">
-        <Stat label="Approved seats" value={num(t.approved)} sub={`${num(t.filled)} filled per plan`} />
-        <Stat label="Open seats" value={num(t.open)} />
-        <Stat label="Open seats past target" value={num(t.overdue_open)} tone="high" sub={`${Math.round((t.overdue_open / Math.max(t.open, 1)) * 100)}% of open seats`} />
-        <Stat label="Committed candidates" value={num(t.committed)} sub={`${ratio(t.open ? t.committed / t.open : null)} coverage`} />
-      </Panel>
-
-      <Section title="By department">
-        <Panel className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr>
-                <th className={th}>Department</th>
-                <th className={thNum}>Approved</th>
-                <th className={thNum}>Filled</th>
-                <th className={thNum}>Open</th>
-                <th className={thNum}>Past target</th>
-                <th className={thNum}>Committed</th>
-                <th className={thNum}>Coverage</th>
-                <th className={th}>
-                  <span className="sr-only">Coverage bar</span>
-                </th>
-                <th className={thNum}>Critical rows</th>
-                <th className={thNum}>Budget</th>
-              </tr>
-            </thead>
-            <tbody>
-              {plan.by_department.map((d) => (
-                <tr key={d.department} className={cx('cursor-pointer hover:bg-sunk', department === d.department && 'bg-accent-soft')} onClick={() => setDepartment(department === d.department ? '' : d.department)}>
-                  <td className={td}>
-                    <button className="font-medium hover:underline" onClick={(e) => { e.stopPropagation(); setDepartment(department === d.department ? '' : d.department) }}>
-                      {d.department}
-                    </button>
-                  </td>
-                  <td className={tdNum}>{d.approved}</td>
-                  <td className={tdNum}>{d.filled}</td>
-                  <td className={tdNum}>{d.open}</td>
-                  <td className={cx(tdNum, d.overdue_open > 0 && 'text-high')}>{d.overdue_open}</td>
-                  <td className={tdNum}>{d.committed}</td>
-                  <td className={cx(tdNum, d.coverage_ratio != null && d.coverage_ratio < 1 && 'font-medium text-crit')}>{ratio(d.coverage_ratio)}</td>
-                  <td className={td}>
-                    <CoverageBar open={d.open} committed={d.committed} />
-                  </td>
-                  <td className={cx(tdNum, d.critical_rows > 0 && 'text-crit')}>{d.critical_rows}</td>
-                  <td className={tdNum}>{budgetMasked ? '—' : moneyCompact(d.annual_budget_usd)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Panel>
-      </Section>
-
-      <Section title="Seats by team and level" aside={`${rows.length} of ${plan.rows.length} rows`}>
-        <div className="mb-3 flex flex-wrap gap-3">
-          <Select label="Department" value={department} onChange={(e) => setDepartment(e.target.value)} options={[['', 'All'], ...plan.by_department.map((d) => d.department)]} />
-          <Select
-            label="Status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            options={[
-              ['', 'All'],
-              ['critical', 'Critical'],
-              ['at_risk', 'At risk'],
-              ['on_track', 'On track'],
-              ['filled', 'Filled'],
-            ]}
-          />
-        </div>
-        <Panel className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr>
-                <th className={th}>Team</th>
-                <th className={th}>Status</th>
-                <th className={th}>Priority</th>
-                <th className={th}>Target</th>
-                <th className={thNum}>Open / approved</th>
-                <th className={thNum}>Active</th>
-                <th className={thNum}>Late stage</th>
-                <th className={thNum}>Future starts</th>
-                <th className={thNum}>Coverage</th>
-                <th className={thNum}>Median days in stage</th>
-                <th className={th}>Why</th>
-                <th className={thNum}>Budget</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={`${r.department}-${r.level}`}>
-                  <td className={cx(td, 'whitespace-nowrap')}>
-                    <Link to={`/candidates?department=${encodeURIComponent(r.department)}&level=${r.level}&trusted_status=Active`} className="font-medium text-accent hover:underline">
-                      {r.department} {r.level}
-                    </Link>
-                    {r.notes && <div className="text-[12px] text-muted">{r.notes}</div>}
-                  </td>
-                  <td className={td}>
-                    <PlanStatusTag status={r.status} />
-                  </td>
-                  <td className={td}>{r.priority}</td>
-                  <td className={cx(td, 'whitespace-nowrap tabular')}>
-                    {date(r.target_start_date)}
-                    {r.overdue && <div className="text-[12px] text-high">{r.days_overdue} days past</div>}
-                  </td>
-                  <td className={tdNum}>
-                    {r.open} / {r.approved}
-                  </td>
-                  <td className={cx(tdNum, r.open > 0 && r.active_candidates === 0 && 'font-medium text-crit')}>{r.active_candidates}</td>
-                  <td className={tdNum}>{r.late_stage_candidates}</td>
-                  <td className={tdNum}>{r.accepted_future_starts}</td>
-                  <td className={tdNum}>{ratio(r.coverage_ratio)}</td>
-                  <td className={tdNum}>{r.median_days_in_stage ?? '—'}</td>
-                  <td className={cx(td, 'text-ink-2')}>{r.drivers.map((d) => DRIVER_LABELS[d]).join(', ') || '—'}</td>
-                  <td className={tdNum}>
-                    <MaskedValue field="annual_budget_usd" masked={r.masked}>{moneyCompact(r.annual_budget_usd)}</MaskedValue>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Panel>
-        <p className="mt-2 text-[12px] text-muted">
-          Filled counts come from the plan file and cannot be checked against HR: HR events carry no seat, candidate, or offer ID.
-        </p>
-      </Section>
-    </>
   )
 }

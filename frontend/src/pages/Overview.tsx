@@ -1,173 +1,146 @@
 import { Link } from 'react-router'
-import { Empty, PageHeader, Panel, PlanStatusTag, QueryState, Section, SeverityTag, Stat } from '../components/ui'
-import { cx, td, tdNum, th, thNum } from '../components/styles'
-import { date, DRIVER_LABELS, num, ratio } from '../format'
-import type { Overview } from '../types'
+import { DataTable, PageHeader, Panel, QueryState, Section, SeverityLabel, type Column } from '../components/ui'
+import { cx } from '../components/styles'
+import { num, ratio } from '../format'
+import type { CheckSummary, DeptPlan, HireBridge, HiringPlan, Overview } from '../types'
 import { useApi } from '../hooks'
+
+const link = 'text-accent hover:underline underline-offset-4'
+
+function Bridge({ b }: { b: HireBridge }) {
+  const steps: { label: string; value: number; tone?: string; to?: string }[] = [
+    { label: 'Pipeline marked hired', value: b.pipeline_hired },
+    { label: 'Offer log disagrees', value: b.offer_conflicts_open, tone: b.offer_conflicts_open > 0 ? 'text-crit' : undefined, to: '/reconciliation?rule=OFFER_STATUS_CONFLICT' },
+    { label: 'Offer log accepted', value: b.offer_log_accepted, tone: 'text-accent' },
+    { label: 'Start date passed', value: b.due_to_start },
+    { label: 'Found in HR', value: b.hr_confirmed, tone: b.hr_confirmed < b.due_to_start ? 'text-crit' : undefined, to: '/reconciliation?rule=ACCEPTED_NOT_IN_HR' },
+  ]
+  return (
+    <Panel className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
+      {steps.map((s, i) => {
+        const body = (
+          <>
+            <div className="text-[13px] text-muted">{s.label}</div>
+            <div className={cx('mt-2 text-[32px] leading-none font-medium tracking-[-0.02em] tabular', s.tone)}>{num(s.value)}</div>
+          </>
+        )
+        return (
+          <div key={s.label} className={cx('relative px-5 py-4', i > 0 && 'lg:border-l lg:border-rule')}>
+            {s.to ? (
+              <Link to={s.to} className="block hover:[&>div:first-child]:text-accent">
+                {body}
+              </Link>
+            ) : (
+              body
+            )}
+            {i < steps.length - 1 && (
+              <span aria-hidden className="absolute top-1/2 -right-[7px] z-10 hidden -translate-y-1/2 bg-panel text-[13px] leading-none text-muted lg:block">
+                →
+              </span>
+            )}
+          </div>
+        )
+      })}
+    </Panel>
+  )
+}
+
+const CHECK_COLUMNS: Column<CheckSummary>[] = [
+  {
+    key: 'label',
+    header: 'Check',
+    render: (c) => (
+      <Link to={`/reconciliation?rule=${c.rule}`} className={link}>
+        {c.label}
+      </Link>
+    ),
+  },
+  { key: 'severity', header: 'Severity', render: (c) => <SeverityLabel severity={c.severity} /> },
+  { key: 'owner', header: 'Owner', render: (c) => c.owner, className: 'whitespace-nowrap' },
+  { key: 'open', header: 'Open', align: 'right', render: (c) => num(c.open), sortValue: (c) => c.open },
+  { key: 'total', header: 'Found', align: 'right', render: (c) => num(c.total), sortValue: (c) => c.total },
+]
+
+function deptColumns(plan: HiringPlan): Column<DeptPlan>[] {
+  const t = plan.totals
+  return [
+    {
+      key: 'department',
+      header: 'Department',
+      render: (d) => (
+        <Link to={`/hiring-plan?department=${encodeURIComponent(d.department)}`} className={link}>
+          {d.department}
+        </Link>
+      ),
+      footer: 'Total',
+    },
+    { key: 'open', header: 'Open', align: 'right', render: (d) => num(d.open), sortValue: (d) => d.open, footer: num(t.open) },
+    {
+      key: 'overdue',
+      header: 'Past target',
+      align: 'right',
+      render: (d) => <span className={cx(d.overdue_open > 0 && 'text-high')}>{num(d.overdue_open)}</span>,
+      sortValue: (d) => d.overdue_open,
+      footer: num(t.overdue_open),
+    },
+    {
+      key: 'committed',
+      header: 'Committed',
+      hint: 'Active candidates plus accepted offers that start later',
+      align: 'right',
+      render: (d) => num(d.committed),
+      sortValue: (d) => d.committed,
+      footer: num(t.committed),
+    },
+    {
+      key: 'coverage',
+      header: 'Coverage',
+      hint: 'Committed candidates per open seat',
+      align: 'right',
+      render: (d) => <span className={cx(d.coverage_ratio != null && d.coverage_ratio < 1 && 'text-crit')}>{ratio(d.coverage_ratio)}</span>,
+      sortValue: (d) => d.coverage_ratio,
+      footer: ratio(t.open ? t.committed / t.open : null),
+    },
+  ]
+}
 
 export default function OverviewPage() {
   const query = useApi<Overview>('/overview')
+  const plan = useApi<HiringPlan>('/hiring-plan')
+  const k = query.data?.kpis
+  const openTotal = k ? k.open_issues.critical + k.open_issues.high + k.open_issues.medium + k.open_issues.low : null
   return (
-    <div className="space-y-7">
-      <PageHeader title="Overview" lede="What needs a decision today, and how far reported hiring numbers are from what the records support." />
+    <div className="space-y-8">
+      <PageHeader
+        title="Overview"
+        meta={k && `${num(openTotal)} open issues · ${num(k.open_issues.critical)} critical · ${num(k.overdue_seats)} of ${num(k.open_seats)} open seats past target`}
+      />
       <QueryState query={query} rows={12}>
-        {(o) => {
-          const k = o.kpis
-          const openTotal = k.open_issues.critical + k.open_issues.high + k.open_issues.medium + k.open_issues.low
-          return (
-            <>
-              <Panel className="grid grid-cols-2 divide-rule max-md:[&>*:nth-child(n+3)]:border-t max-md:[&>*:nth-child(n+3)]:border-rule md:grid-cols-4 md:divide-x">
-                <Stat label="Hires reported by pipeline" value={num(k.reported_hires)} sub="Recruiting pipeline status" />
-                <Stat
-                  label="Hires supported by records"
-                  value={num(k.trusted_hires)}
-                  tone="accent"
-                  sub={`${num(k.reported_hires - k.trusted_hires)} unverified until resolved`}
-                />
-                <Stat label="Starts confirmed in HR" value={num(k.hr_confirmed_starts)} tone={k.hr_confirmed_starts === 0 ? 'crit' : 'neutral'} sub="Accepted offers linked to an HR hire" />
-                <Stat label="Open seats past target" value={`${num(k.overdue_seats)} / ${num(k.open_seats)}`} tone="high" sub={`${num(k.active_candidates)} active candidates`} />
-              </Panel>
-
-              <div className="grid gap-7 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-                <Section
-                  title="Needs a decision"
-                  aside={
-                    <Link to="/reconciliation" className="text-accent hover:underline">
-                      {num(openTotal)} open · {num(k.open_issues.critical)} critical →
-                    </Link>
-                  }
-                >
-                  <Panel>
-                    {o.top_issues.length === 0 ? (
-                      <Empty title="No open issues" />
-                    ) : (
-                      <ul>
-                        {o.top_issues.map((i) => (
-                          <li key={i.id} className="border-b border-rule last:border-b-0">
-                            <Link to={`/reconciliation/${encodeURIComponent(i.id)}`} className="flex items-start gap-3 px-4 py-3 hover:bg-sunk">
-                              <SeverityTag severity={i.severity} />
-                              <div className="min-w-0">
-                                <div className="font-medium">{i.title}</div>
-                                <div className="truncate font-mono text-[11px] text-muted">
-                                  {i.candidate_name ?? i.entity_id} · {i.rule_label}
-                                </div>
-                              </div>
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </Panel>
-                </Section>
-
-                <Section title="Upcoming starts" aside={`${o.upcoming_starts.length} accepted`}>
-                  <Panel className="overflow-x-auto">
-                    {o.upcoming_starts.length === 0 ? (
-                      <Empty title="No upcoming starts" />
-                    ) : (
-                      <table className="w-full">
-                        <thead>
-                          <tr>
-                            <th className={th}>Start</th>
-                            <th className={th}>Candidate</th>
-                            <th className={th}>Role</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {o.upcoming_starts.slice(0, 8).map((s) => (
-                            <tr key={s.candidate_id}>
-                              <td className={cx(td, 'whitespace-nowrap tabular')}>{date(s.start_date)}</td>
-                              <td className={td}>
-                                <Link to={`/candidates/${s.candidate_id}`} className="text-accent hover:underline">
-                                  {s.candidate_name}
-                                </Link>
-                              </td>
-                              <td className={cx(td, 'text-ink-2')}>
-                                {s.department} · {s.level}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </Panel>
-                </Section>
-              </div>
-
-              <div className="grid gap-7 xl:grid-cols-2">
-                <Section
-                  title="Hiring plan risks"
-                  aside={
-                    <Link to="/hiring-plan" className="text-accent hover:underline">
-                      Hiring plan →
-                    </Link>
-                  }
-                >
-                  <Panel className="overflow-x-auto">
-                    <table className="w-full">
-                      <thead>
-                        <tr>
-                          <th className={th}>Team</th>
-                          <th className={thNum}>Open</th>
-                          <th className={thNum}>Coverage</th>
-                          <th className={th}>Why</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {o.plan_risks.map((r) => (
-                          <tr key={`${r.department}-${r.level}`}>
-                            <td className={td}>
-                              <div className="flex items-center gap-2 whitespace-nowrap">
-                                {r.department} {r.level} <PlanStatusTag status={r.status} />
-                              </div>
-                            </td>
-                            <td className={tdNum}>{r.open}</td>
-                            <td className={tdNum}>{ratio(r.coverage_ratio)}</td>
-                            <td className={cx(td, 'text-ink-2')}>{r.drivers.map((d) => DRIVER_LABELS[d]).join(', ')}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </Panel>
-                </Section>
-
-                <Section title="Candidates waiting 21+ days in stage">
-                  <Panel className="overflow-x-auto">
-                    {o.stuck_candidates.length === 0 ? (
-                      <Empty title="No candidates waiting 21+ days" />
-                    ) : (
-                      <table className="w-full">
-                        <thead>
-                          <tr>
-                            <th className={th}>Candidate</th>
-                            <th className={th}>Stage</th>
-                            <th className={thNum}>Days</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {o.stuck_candidates.map((c) => (
-                            <tr key={c.candidate_id}>
-                              <td className={td}>
-                                <Link to={`/candidates/${c.candidate_id}`} className="text-accent hover:underline">
-                                  {c.candidate_name}
-                                </Link>
-                                <div className="text-[12px] text-muted">
-                                  {c.department} {c.level} · {c.hiring_manager}
-                                </div>
-                              </td>
-                              <td className={td}>{c.current_stage}</td>
-                              <td className={tdNum}>{c.days_in_current_stage}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </Panel>
-                </Section>
-              </div>
-            </>
-          )
-        }}
+        {(o) => (
+          <>
+            <Section title="Hires">
+              <Bridge b={o.hire_bridge} />
+            </Section>
+            <div className="grid gap-8 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+              <Section title="Open issues by check" aside={<Link to="/reconciliation" className={link}>Reconciliation →</Link>}>
+                <Panel>
+                  <DataTable
+                    columns={CHECK_COLUMNS}
+                    rows={o.checks.filter((c) => c.total > 0)}
+                    rowKey={(c) => c.rule}
+                  />
+                </Panel>
+              </Section>
+              <Section title="Open seats by department" aside={<Link to="/hiring-plan" className={link}>Hiring Plan →</Link>}>
+                <Panel>
+                  <QueryState query={plan}>
+                    {(p) => <DataTable columns={deptColumns(p)} rows={p.by_department} rowKey={(d) => d.department} initialSort={{ key: 'overdue', dir: 'desc' }} />}
+                  </QueryState>
+                </Panel>
+              </Section>
+            </div>
+          </>
+        )}
       </QueryState>
     </div>
   )

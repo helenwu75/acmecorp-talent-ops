@@ -1,4 +1,4 @@
-import type { SourceRef, Value } from './types'
+import type { AuditEvent, SourceRef, Value } from './types'
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 const usdCompact = new Intl.NumberFormat('en-US', {
@@ -52,4 +52,33 @@ export const DRIVER_LABELS: Record<string, string> = {
   low_coverage: 'Low coverage',
   overdue: 'Past target date',
   stalled_pipeline: 'Stalled pipeline',
+}
+
+export function sourceName(file: string): string {
+  if (file.startsWith('offer_letters/')) return 'Letter'
+  return (
+    {
+      'recruiting_pipeline.csv': 'Pipeline',
+      'offer_log.csv': 'Offer log',
+      'people_events.csv': 'HR',
+      'headcount_plan.csv': 'Plan',
+    }[file] ?? file
+  )
+}
+
+export const OPTION_NAMES: Record<string, string> = {
+  pipeline: 'Pipeline',
+  offer_log: 'Offer log',
+  letter: 'Letter',
+  hr: 'HR',
+  plan: 'Plan',
+}
+
+export const ACTION_LABELS: Record<AuditEvent['action'], string> = {
+  select_option: 'Selected value',
+  custom_value: 'Entered value',
+  follow_up: 'Marked for follow-up',
+  dismiss: 'Marked not an issue',
+  reopen: 'Reopened',
+  source_uploaded: 'Replaced file',
 }

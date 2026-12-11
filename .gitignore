@@ -6,4 +6,5 @@ venv/
 node_modules/
 frontend/dist/
 backend/var/
+frontend/smoke-shots/
 .ruff_cache/

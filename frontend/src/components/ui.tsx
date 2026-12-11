@@ -1,28 +1,27 @@
 import type { UseQueryResult } from '@tanstack/react-query'
-import type { ReactNode, SelectHTMLAttributes } from 'react'
+import { useMemo, useState, type ButtonHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { sourceLabel } from '../format'
-import { cx } from './styles'
+import { buttonClass, cell, cx, th, type ButtonVariant } from './styles'
 import type { IssueStatus, PlanStatus, Severity, SourceRef, TrustedStatus } from '../types'
 
-
-export function PageHeader({ title, lede, actions }: { title: string; lede?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, meta, actions }: { title: ReactNode; meta?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4 border-b border-rule pb-5">
+    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-2">
       <div className="min-w-0">
-        <h1 className="font-serif text-[28px] leading-tight font-medium tracking-[-0.01em]">{title}</h1>
-        {lede && <p className="mt-1.5 max-w-[68ch] text-ink-2">{lede}</p>}
+        <h1 className="text-[28px] leading-[1.15] font-medium tracking-[-0.02em]">{title}</h1>
+        {meta && <div className="mt-1.5 text-[13px] text-muted tabular">{meta}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
   )
 }
 
-export function Section({ title, aside, children, className }: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {
+export function Section({ title, aside, children, className }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cx('min-w-0', className)}>
-      <div className="mb-2.5 flex items-baseline justify-between gap-3">
-        <h2 className="text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">{title}</h2>
-        {aside && <div className="text-xs text-muted">{aside}</div>}
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 className="text-[15px] font-medium tracking-[-0.01em]">{title}</h2>
+        {aside && <div className="text-[13px] text-muted">{aside}</div>}
       </div>
       {children}
     </section>
@@ -33,94 +32,83 @@ export function Panel({ children, className }: { children: ReactNode; className?
   return <div className={cx('border border-rule bg-panel', className)}>{children}</div>
 }
 
-const TONES = {
-  neutral: 'text-ink',
-  crit: 'text-crit',
-  high: 'text-high',
-  accent: 'text-accent',
-  ok: 'text-ok',
-} as const
-
-export function Stat({ label, value, sub, tone = 'neutral' }: { label: string; value: ReactNode; sub?: ReactNode; tone?: keyof typeof TONES }) {
+export function Hint({ hint, children }: { hint: string; children: ReactNode }) {
   return (
-    <div className="min-w-0 px-4 py-3.5">
-      <div className="text-xs text-muted">{label}</div>
-      <div className={cx('mt-1 font-serif text-[30px] leading-none tabular', TONES[tone])}>{value}</div>
-      {sub && <div className="mt-1.5 text-xs text-muted">{sub}</div>}
-    </div>
-  )
-}
-
-function Tag({ children, className }: { children: ReactNode; className: string }) {
-  return (
-    <span className={cx('inline-flex items-center gap-1.5 px-1.5 py-0.5 text-[11px] leading-4 font-medium whitespace-nowrap', className)}>
+    <span title={hint} className="cursor-help underline decoration-control/60 decoration-dotted underline-offset-[3px]">
       {children}
     </span>
   )
 }
 
-const SEVERITY_STYLE: Record<Severity, string> = {
-  critical: 'bg-crit-soft text-crit',
-  high: 'bg-high-soft text-high',
-  medium: 'bg-med-soft text-med',
-  low: 'bg-sunk text-ink-2',
-}
-const SEVERITY_DOT: Record<Severity, string> = {
-  critical: 'bg-crit',
+type Tone = 'crit' | 'high' | 'med' | 'ok' | 'accent' | 'muted'
+const DOT: Record<Tone, string> = {
+  crit: 'bg-crit',
   high: 'bg-high',
-  medium: 'bg-med',
-  low: 'bg-muted',
+  med: 'bg-med',
+  ok: 'bg-ok',
+  accent: 'bg-accent',
+  muted: 'bg-rule-strong',
 }
-export function SeverityTag({ severity }: { severity: Severity }) {
+export function Dot({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
-    <Tag className={SEVERITY_STYLE[severity]}>
-      <span aria-hidden className={cx('size-1.5', SEVERITY_DOT[severity])} />
-      {severity[0].toUpperCase() + severity.slice(1)}
-    </Tag>
+    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+      <span aria-hidden className={cx('size-1.5 shrink-0', DOT[tone])} />
+      {children}
+    </span>
   )
 }
 
-const STATUS_STYLE: Record<IssueStatus, [string, string]> = {
-  open: ['Open', 'border border-rule-strong text-ink-2'],
-  follow_up: ['Follow-up', 'bg-high-soft text-high'],
-  resolved: ['Resolved', 'bg-ok-soft text-ok'],
-  dismissed: ['Not an issue', 'bg-sunk text-muted'],
+const SEVERITY: Record<Severity, [Tone, string]> = {
+  critical: ['crit', 'Critical'],
+  high: ['high', 'High'],
+  medium: ['med', 'Medium'],
+  low: ['muted', 'Low'],
 }
-export function IssueStatusTag({ status }: { status: IssueStatus }) {
-  const [label, style] = STATUS_STYLE[status]
-  return <Tag className={style}>{label}</Tag>
-}
-
-const PLAN_STYLE: Record<PlanStatus, [string, string]> = {
-  critical: ['Critical', 'bg-crit-soft text-crit'],
-  at_risk: ['At risk', 'bg-high-soft text-high'],
-  on_track: ['On track', 'bg-ok-soft text-ok'],
-  filled: ['Filled', 'bg-sunk text-muted'],
-}
-export function PlanStatusTag({ status }: { status: PlanStatus }) {
-  const [label, style] = PLAN_STYLE[status]
-  return <Tag className={style}>{label}</Tag>
+export function SeverityLabel({ severity }: { severity: Severity }) {
+  const [tone, label] = SEVERITY[severity]
+  return <Dot tone={tone}>{label}</Dot>
 }
 
-const TRUSTED_STYLE: Partial<Record<TrustedStatus, string>> = {
-  Hired: 'bg-ok-soft text-ok',
-  Active: 'bg-accent-soft text-accent',
-  Unverified: 'bg-crit-soft text-crit',
-  Declined: 'bg-sunk text-ink-2',
-  Negotiating: 'bg-high-soft text-high',
+const ISSUE_STATUS: Record<IssueStatus, [Tone, string]> = {
+  open: ['muted', 'Open'],
+  follow_up: ['high', 'Follow-up'],
+  resolved: ['ok', 'Resolved'],
+  dismissed: ['muted', 'Not an issue'],
 }
-export function TrustedTag({ status }: { status: TrustedStatus }) {
-  return <Tag className={TRUSTED_STYLE[status] ?? 'bg-sunk text-muted'}>{status}</Tag>
+export function IssueStatusLabel({ status }: { status: IssueStatus }) {
+  const [tone, label] = ISSUE_STATUS[status]
+  return <Dot tone={tone}>{label}</Dot>
+}
+
+const PLAN_STATUS: Record<PlanStatus, [Tone, string]> = {
+  critical: ['crit', 'Critical'],
+  at_risk: ['high', 'At risk'],
+  on_track: ['ok', 'On track'],
+  filled: ['muted', 'Filled'],
+}
+export function PlanStatusLabel({ status }: { status: PlanStatus }) {
+  const [tone, label] = PLAN_STATUS[status]
+  return <Dot tone={tone}>{label}</Dot>
+}
+
+const OUTCOME: Partial<Record<TrustedStatus, Tone>> = {
+  Hired: 'ok',
+  Active: 'accent',
+  Unverified: 'crit',
+  Negotiating: 'high',
+}
+export function OutcomeLabel({ status }: { status: TrustedStatus }) {
+  return <Dot tone={OUTCOME[status] ?? 'muted'}>{status}</Dot>
 }
 
 export function Restricted() {
   return (
-    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-muted" title="Hidden for this role">
+    <span className="inline-flex items-center gap-1 text-[12px] text-muted" title="Hidden for this role">
       <svg aria-hidden viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.3">
         <rect x="2.5" y="5.5" width="7" height="5" />
         <path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" />
       </svg>
-      Restricted
+      Hidden
     </span>
   )
 }
@@ -130,17 +118,154 @@ export function MaskedValue({ field, masked, children }: { field: string; masked
 }
 
 export function SourceChip({ source }: { source: SourceRef }) {
-  return <span className="font-mono text-[11px] text-muted">{sourceLabel(source)}</span>
+  return <span className="font-mono text-[12px] text-muted">{sourceLabel(source)}</span>
 }
+
+export interface Column<T> {
+  key: string
+  header: ReactNode
+  hint?: string
+  align?: 'left' | 'right'
+  render: (row: T) => ReactNode
+  sortValue?: (row: T) => string | number | null
+  className?: string
+  footer?: ReactNode
+}
+
+type Sort = { key: string; dir: 'asc' | 'desc' }
+
+export function DataTable<T>({
+  columns,
+  rows,
+  rowKey,
+  rowClassName,
+  initialSort,
+  caption,
+}: {
+  columns: Column<T>[]
+  rows: T[]
+  rowKey: (row: T) => string
+  rowClassName?: (row: T) => string | false | undefined
+  initialSort?: Sort
+  caption?: ReactNode
+}) {
+  const [sort, setSort] = useState<Sort | null>(initialSort ?? null)
+  const sorted = useMemo(() => {
+    const get = sort && columns.find((c) => c.key === sort.key)?.sortValue
+    if (!sort || !get) return rows
+    return [...rows].sort((a, b) => {
+      const x = get(a)
+      const y = get(b)
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1
+      const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))
+      return sort.dir === 'asc' ? r : -r
+    })
+  }, [rows, columns, sort])
+  const hasFooter = columns.some((c) => c.footer !== undefined)
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse">
+        {caption && <caption className="border-b border-rule px-3 py-2 text-left text-[12px] text-muted">{caption}</caption>}
+        <thead>
+          <tr>
+            {columns.map((c) => {
+              const right = c.align === 'right'
+              const active = sort?.key === c.key
+              const label = c.hint ? <Hint hint={c.hint}>{c.header}</Hint> : c.header
+              return (
+                <th
+                  key={c.key}
+                  scope="col"
+                  aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+                  className={cx(th, right && 'text-right', c.className)}
+                >
+                  {c.sortValue ? (
+                    <button
+                      type="button"
+                      onClick={() => setSort({ key: c.key, dir: active ? (sort.dir === 'asc' ? 'desc' : 'asc') : right ? 'desc' : 'asc' })}
+                      className={cx('inline-flex items-center gap-1 font-medium hover:text-ink', right && 'flex-row-reverse', active && 'text-ink')}
+                    >
+                      {label}
+                      <span aria-hidden className="inline-block w-2 text-[10px]">
+                        {active ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                      </span>
+                    </button>
+                  ) : (
+                    label
+                  )}
+                </th>
+              )
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((row) => (
+            <tr key={rowKey(row)} className={cx('border-b border-rule last:border-b-0', rowClassName?.(row))}>
+              {columns.map((c) => (
+                <td key={c.key} className={cx(cell, c.align === 'right' && 'text-right tabular', c.className)}>
+                  {c.render(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        {hasFooter && (
+          <tfoot>
+            <tr className="border-t border-rule-strong font-medium">
+              {columns.map((c) => (
+                <td key={c.key} className={cx(cell, c.align === 'right' && 'text-right tabular', c.className)}>
+                  {c.footer}
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
+  )
+}
+
+export function Tabs<V extends string>({
+  value,
+  onChange,
+  items,
+  label,
+}: {
+  value: V
+  onChange: (v: V) => void
+  items: { value: V; label: string; count?: number }[]
+  label: string
+}) {
+  return (
+    <div role="tablist" aria-label={label} className="flex gap-5 overflow-x-auto border-b border-rule [scrollbar-width:none]">
+      {items.map((i) => (
+        <button
+          key={i.value}
+          type="button"
+          role="tab"
+          aria-selected={value === i.value}
+          onClick={() => onChange(i.value)}
+          className={cx(
+            '-mb-px border-b-2 pb-2 text-[13px] whitespace-nowrap',
+            value === i.value ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink',
+          )}
+        >
+          {i.label}
+          {i.count != null && <span className="ml-1.5 font-mono text-[12px] font-normal text-muted tabular">{i.count}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const control = 'h-8 border border-control bg-panel px-2 text-[13px] text-ink hover:border-ink focus-visible:border-accent'
 
 export function Select({ label, options, className, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { label: string; options: (string | [string, string])[] }) {
   return (
-    <label className={cx('flex flex-col gap-1 text-[11px] text-muted', className)}>
+    <label className={cx('flex flex-col gap-1 text-[12px] text-muted', className)}>
       {label}
-      <select
-        {...rest}
-        className="h-8 min-w-32 border border-rule-strong bg-panel px-2 text-[13px] text-ink hover:border-ink-2 focus-visible:border-accent"
-      >
+      <select {...rest} className={cx(control, 'min-w-32')}>
         {options.map((o) => {
           const [v, l] = Array.isArray(o) ? o : [o, o]
           return (
@@ -156,36 +281,25 @@ export function Select({ label, options, className, ...rest }: SelectHTMLAttribu
 
 export function SearchInput({ value, onChange, placeholder, label }: { value: string; onChange: (v: string) => void; placeholder: string; label: string }) {
   return (
-    <label className="flex flex-col gap-1 text-[11px] text-muted">
+    <label className="flex flex-col gap-1 text-[12px] text-muted">
       {label}
-      <input
-        type="search"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="h-8 w-56 border border-rule-strong bg-panel px-2 text-[13px] text-ink placeholder:text-muted hover:border-ink-2 focus-visible:border-accent"
-      />
+      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={cx(control, 'w-56 placeholder:text-muted')} />
     </label>
   )
 }
 
-export function Button({
-  children,
-  variant = 'secondary',
-  className,
-  ...rest
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' }) {
-  const styles = {
-    primary: 'bg-accent text-white hover:bg-[#1a00cc] disabled:bg-rule-strong',
-    secondary: 'border border-rule-strong bg-panel text-ink hover:border-ink disabled:text-muted',
-    ghost: 'text-ink-2 hover:bg-sunk hover:text-ink',
-  }
+export function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <button
-      type="button"
-      {...rest}
-      className={cx('inline-flex h-8 items-center justify-center gap-1.5 px-3 text-[13px] font-medium disabled:cursor-not-allowed', styles[variant], className)}
-    >
+    <label className="flex h-8 cursor-pointer items-center gap-2 text-[13px]">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-accent" />
+      {label}
+    </label>
+  )
+}
+
+export function Button({ children, variant = 'secondary', className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
+  return (
+    <button type="button" {...rest} className={buttonClass(variant, className)}>
       {children}
     </button>
   )
@@ -195,7 +309,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   return (
     <div className="px-6 py-10 text-center">
       <p className="font-medium">{title}</p>
-      {children && <div className="mx-auto mt-1 max-w-[52ch] text-ink-2">{children}</div>}
+      {children && <div className="mx-auto mt-1 max-w-[52ch] text-muted">{children}</div>}
     </div>
   )
 }
@@ -210,13 +324,16 @@ export function Loading({ rows = 6 }: { rows?: number }) {
   )
 }
 
+export function ErrorNote({ children }: { children: ReactNode }) {
+  return (
+    <div role="alert" className="border border-crit/40 bg-crit-soft px-4 py-3 text-crit">
+      {children}
+    </div>
+  )
+}
+
 export function QueryState<T>({ query, children, rows }: { query: UseQueryResult<T>; children: (data: T) => ReactNode; rows?: number }) {
   if (query.isPending) return <Loading rows={rows} />
-  if (query.isError)
-    return (
-      <div role="alert" className="border border-crit/30 bg-crit-soft px-4 py-3 text-crit">
-        Could not load data: {query.error.message}
-      </div>
-    )
+  if (query.isError) return <ErrorNote>Could not load: {query.error.message}</ErrorNote>
   return <>{children(query.data)}</>
 }

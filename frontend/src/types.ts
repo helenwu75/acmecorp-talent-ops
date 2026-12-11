@@ -49,11 +49,12 @@ export interface Resolution {
 export interface AuditEvent {
   id: number
   issue_id: string
-  action: ResolveAction | 'reopen'
+  action: ResolveAction | 'reopen' | 'source_uploaded'
   value: Value
   note: string | null
   role: string
   at: string
+  file?: string | null
 }
 export interface Issue extends IssueSummary {
   evidence: Evidence[]
@@ -151,6 +152,8 @@ export interface Overview {
     overdue_seats: number
     active_candidates: number
   }
+  hire_bridge: HireBridge
+  checks: CheckSummary[]
   top_issues: IssueSummary[]
   upcoming_starts: UpcomingStart[]
   plan_risks: PlanRow[]
@@ -291,4 +294,42 @@ export interface Reports {
   hires: { reported: number; trusted: number; hr_confirmed: number }
   data_health: { rule: string; label: string; total: number; open: number; resolved: number }[]
   source_checks: { check: string; failing: number; total: number }[]
+}
+export interface HireBridge {
+  pipeline_hired: number
+  offer_conflicts_open: number
+  offer_log_accepted: number
+  due_to_start: number
+  hr_confirmed: number
+}
+export interface CheckSummary {
+  rule: string
+  label: string
+  severity: Severity
+  owner: string
+  open: number
+  total: number
+}
+export interface SourceFile {
+  file: string
+  kind: 'csv' | 'letter'
+  rows: number
+  sha256: string
+  loaded_at: string
+  origin: 'original' | 'uploaded'
+  uploaded_at: string | null
+  open_issues: number
+}
+export interface UploadResult {
+  file: string
+  origin: 'original' | 'uploaded'
+  added: string[]
+  cleared: string[]
+  open_total: number
+  open_by_severity: Record<Severity, number>
+}
+export interface UploadError {
+  row: number | null
+  column: string | null
+  message: string
 }

@@ -1,12 +1,93 @@
 import { useSearchParams } from 'react-router'
 import { toQuery } from '../api'
-import { Empty, MaskedValue, PageHeader, Panel, QueryState, SearchInput, Section, Select } from '../components/ui'
-import { cx, td, tdNum, th, thNum } from '../components/styles'
-import { date, money } from '../format'
-import type { People } from '../types'
+import { DataTable, Empty, Hint, MaskedValue, PageHeader, Panel, QueryState, SearchInput, Section, Select, type Column } from '../components/ui'
+import { cx } from '../components/styles'
+import { date, money, num } from '../format'
+import type { People, PersonEvent } from '../types'
 import { useApi, useMeta } from '../hooks'
 
 const EVENT_TYPES = ['Hire', 'Termination', 'Transfer', 'Promotion', 'Leave of Absence']
+
+type DeptRow = People['summary']['by_department'][number]
+
+function deptColumns(rows: DeptRow[]): Column<DeptRow>[] {
+  const sum = (k: keyof Omit<DeptRow, 'department'>) => rows.reduce((n, r) => n + r[k], 0)
+  const numCol = (key: keyof Omit<DeptRow, 'department'>, header: string): Column<DeptRow> => ({
+    key,
+    header,
+    align: 'right',
+    render: (r) => num(r[key]),
+    sortValue: (r) => r[key],
+    footer: num(sum(key)),
+  })
+  const net = sum('net_change')
+  return [
+    { key: 'department', header: 'Department', render: (r) => r.department, sortValue: (r) => r.department, footer: 'Total' },
+    numCol('hires', 'Hires'),
+    numCol('terminations', 'Exits'),
+    numCol('transfers_in', 'Transfers in'),
+    numCol('transfers_out', 'Transfers out'),
+    numCol('promotions', 'Promotions'),
+    numCol('leaves', 'Leaves'),
+    {
+      key: 'net_change',
+      header: 'Net change',
+      align: 'right',
+      render: (r) => <span className={cx(r.net_change < 0 ? 'text-crit' : r.net_change > 0 && 'text-ok')}>{r.net_change > 0 ? `+${r.net_change}` : r.net_change}</span>,
+      sortValue: (r) => r.net_change,
+      footer: net > 0 ? `+${net}` : net,
+    },
+  ]
+}
+
+const EVENT_COLUMNS: Column<PersonEvent>[] = [
+  { key: 'date', header: 'Date', render: (e) => date(e.event_date), sortValue: (e) => e.event_date, className: 'whitespace-nowrap tabular' },
+  { key: 'name', header: 'Employee', render: (e) => e.employee_name, sortValue: (e) => e.employee_name, className: 'whitespace-nowrap' },
+  { key: 'id', header: 'ID', render: (e) => <span className="font-mono text-[12px] text-muted">{e.employee_id}</span>, sortValue: (e) => e.employee_id },
+  {
+    key: 'event',
+    header: 'Event',
+    render: (e) => (e.to_department ? `${e.event_type} to ${e.to_department}` : e.event_type),
+    sortValue: (e) => e.event_type,
+    className: 'whitespace-nowrap',
+  },
+  { key: 'department', header: 'Department', render: (e) => e.department, sortValue: (e) => e.department, className: 'whitespace-nowrap' },
+  { key: 'level', header: 'Level', render: (e) => e.level, sortValue: (e) => e.level },
+  { key: 'role', header: 'Role', render: (e) => e.role, sortValue: (e) => e.role },
+  { key: 'manager', header: 'Manager', render: (e) => e.manager, sortValue: (e) => e.manager, className: 'whitespace-nowrap' },
+  { key: 'location', header: 'Location', render: (e) => e.location, sortValue: (e) => e.location, className: 'whitespace-nowrap' },
+  {
+    key: 'salary',
+    header: 'Base salary',
+    align: 'right',
+    render: (e) => (
+      <MaskedValue field="base_salary_usd" masked={e.masked}>
+        {money(e.base_salary_usd)}
+      </MaskedValue>
+    ),
+    sortValue: (e) => e.base_salary_usd,
+  },
+  {
+    key: 'reason',
+    header: 'Exit reason',
+    render: (e) => (
+      <MaskedValue field="termination_reason" masked={e.masked}>
+        {e.termination_reason ?? '—'}
+      </MaskedValue>
+    ),
+  },
+  {
+    key: 'tenure',
+    header: 'Tenure (mo)',
+    align: 'right',
+    render: (e) => (
+      <MaskedValue field="tenure_months" masked={e.masked}>
+        {e.tenure_months ?? '—'}
+      </MaskedValue>
+    ),
+    sortValue: (e) => e.tenure_months,
+  },
+]
 
 export default function PeoplePage() {
   const [params, setParams] = useSearchParams()
@@ -27,50 +108,32 @@ export default function PeoplePage() {
     setParams(next, { replace: true })
   }
   const all = (list: string[]) => [['', 'All'] as [string, string], ...list]
+  const s = query.data?.summary.by_department
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="People" lede="Employee events from HR: hires, exits, transfers, promotions, and leave." />
+    <div className="space-y-8">
+      <PageHeader
+        title="People"
+        meta={
+          query.data &&
+          s && (
+            <>
+              <Hint hint={query.data.caveat}>{num(query.data.events.length)} events</Hint> · {num(s.reduce((n, r) => n + r.hires, 0))} hires ·{' '}
+              {num(s.reduce((n, r) => n + r.terminations, 0))} exits
+            </>
+          )
+        }
+      />
       <QueryState query={query} rows={12}>
         {(data) => (
           <>
-            <p className="border-l-2 border-high bg-high-soft px-3 py-2 text-[13px] text-ink">{data.caveat}</p>
             <Section title="Net change by department">
-              <Panel className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr>
-                      <th className={th}>Department</th>
-                      <th className={thNum}>Hires</th>
-                      <th className={thNum}>Exits</th>
-                      <th className={thNum}>Transfers in</th>
-                      <th className={thNum}>Transfers out</th>
-                      <th className={thNum}>Promotions</th>
-                      <th className={thNum}>Leaves</th>
-                      <th className={thNum}>Net change</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.summary.by_department.map((d) => (
-                      <tr key={d.department}>
-                        <td className={td}>{d.department}</td>
-                        <td className={tdNum}>{d.hires}</td>
-                        <td className={tdNum}>{d.terminations}</td>
-                        <td className={tdNum}>{d.transfers_in}</td>
-                        <td className={tdNum}>{d.transfers_out}</td>
-                        <td className={tdNum}>{d.promotions}</td>
-                        <td className={tdNum}>{d.leaves}</td>
-                        <td className={cx(tdNum, 'font-medium', d.net_change < 0 ? 'text-crit' : d.net_change > 0 ? 'text-ok' : '')}>
-                          {d.net_change > 0 ? `+${d.net_change}` : d.net_change}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <Panel>
+                <DataTable columns={deptColumns(data.summary.by_department)} rows={data.summary.by_department} rowKey={(r) => r.department} />
               </Panel>
             </Section>
 
-            <Section title="Events" aside={`${data.events.length} events`}>
+            <Section title="Events">
               <div className="mb-3 flex flex-wrap items-end gap-3">
                 <SearchInput label="Search" value={filters.q} onChange={(v) => set('q', v)} placeholder="Name, ID, or role" />
                 <Select label="Event" value={filters.event_type} onChange={(e) => set('event_type', e.target.value)} options={all(EVENT_TYPES)} />
@@ -79,56 +142,11 @@ export default function PeoplePage() {
                 <Select label="Location" value={filters.location} onChange={(e) => set('location', e.target.value)} options={all(meta.data?.locations ?? [])} />
                 <Select label="Manager" value={filters.manager} onChange={(e) => set('manager', e.target.value)} options={all(meta.data?.managers ?? [])} />
               </div>
-              <Panel className="overflow-x-auto">
+              <Panel>
                 {data.events.length === 0 ? (
                   <Empty title="No events match" />
                 ) : (
-                  <table className="w-full">
-                    <thead>
-                      <tr>
-                        <th className={th}>Date</th>
-                        <th className={th}>Employee</th>
-                        <th className={th}>Event</th>
-                        <th className={th}>Team</th>
-                        <th className={th}>Manager · location</th>
-                        <th className={thNum}>Base salary</th>
-                        <th className={th}>Exit reason</th>
-                        <th className={thNum}>Tenure (mo)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.events.map((e) => (
-                        <tr key={`${e.employee_id}-${e.event_type}-${e.event_date}`}>
-                          <td className={cx(td, 'whitespace-nowrap tabular')}>{date(e.event_date)}</td>
-                          <td className={td}>
-                            {e.employee_name}
-                            <div className="font-mono text-[11px] text-muted">{e.employee_id}</div>
-                          </td>
-                          <td className={td}>
-                            {e.event_type}
-                            {e.to_department && <div className="text-[12px] text-muted">to {e.to_department}</div>}
-                          </td>
-                          <td className={td}>
-                            {e.department} · {e.level}
-                            <div className="text-[12px] text-muted">{e.role}</div>
-                          </td>
-                          <td className={cx(td, 'whitespace-nowrap')}>
-                            {e.manager}
-                            <div className="text-[12px] text-muted">{e.location}</div>
-                          </td>
-                          <td className={tdNum}>
-                            <MaskedValue field="base_salary_usd" masked={e.masked}>{money(e.base_salary_usd)}</MaskedValue>
-                          </td>
-                          <td className={td}>
-                            <MaskedValue field="termination_reason" masked={e.masked}>{e.termination_reason ?? '—'}</MaskedValue>
-                          </td>
-                          <td className={tdNum}>
-                            <MaskedValue field="tenure_months" masked={e.masked}>{e.tenure_months ?? '—'}</MaskedValue>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <DataTable columns={EVENT_COLUMNS} rows={data.events} rowKey={(e) => `${e.employee_id}-${e.event_type}-${e.event_date}`} initialSort={{ key: 'date', dir: 'desc' }} />
                 )}
               </Panel>
             </Section>

@@ -9,6 +9,7 @@ import OverviewPage from './pages/Overview'
 import PeoplePage from './pages/People'
 import ReconciliationPage from './pages/Reconciliation'
 import ReportsPage from './pages/Reports'
+import SourcesPage from './pages/Sources'
 
 export default function App() {
   const { pathname } = useLocation()
@@ -24,6 +25,7 @@ export default function App() {
           <Route path="hiring-plan" element={<HiringPlanPage />} />
           <Route path="people" element={<PeoplePage />} />
           <Route path="reports" element={<ReportsPage />} />
+          <Route path="sources" element={<SourcesPage />} />
           <Route path="*" element={<Empty title="Page not found" />} />
         </Routes>
       </ErrorBoundary>

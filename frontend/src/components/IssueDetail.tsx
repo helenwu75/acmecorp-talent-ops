@@ -1,34 +1,29 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { dateTime, ROLE_LABELS, value as fmtValue } from '../format'
+import { ACTION_LABELS, dateTime, ROLE_LABELS, sourceName, value as fmtValue } from '../format'
 import { useReopen, useResolve, type ResolveBody } from '../mutations'
 import type { AuditEvent, Issue } from '../types'
-import { useApi, useMeta, useViewer } from '../hooks'
-import { Button, IssueStatusTag, MaskedValue, QueryState, SeverityTag, SourceChip } from './ui'
+import { useApi, useCanResolve } from '../hooks'
+import { Button, Hint, IssueStatusLabel, MaskedValue, QueryState, SeverityLabel, SourceChip } from './ui'
 import { cx, td, th } from './styles'
 
 const CUSTOM = '__custom__'
 
-const ACTION_LABELS: Record<AuditEvent['action'], string> = {
-  select_option: 'Selected value',
-  custom_value: 'Entered value',
-  follow_up: 'Marked for follow-up',
-  dismiss: 'Marked not an issue',
-  reopen: 'Reopened',
-}
+
+const label = 'mb-2 text-[13px] font-medium'
 
 function History({ events }: { events: AuditEvent[] }) {
-  if (events.length === 0) return <p className="text-ink-2">No decisions yet.</p>
+  if (events.length === 0) return <p className="text-muted">No decisions yet</p>
   return (
     <ol className="space-y-2">
       {events.map((e) => (
         <li key={e.id} className="border-l-2 border-rule-strong pl-3">
-          <div className="text-[13px]">
+          <div>
             <span className="font-medium">{ACTION_LABELS[e.action]}</span>
             {e.value != null && <span className="font-mono text-[12px]"> · {fmtValue(e.value)}</span>}
           </div>
           {e.note && <div className="text-ink-2">“{e.note}”</div>}
-          <div className="text-[11px] text-muted">
+          <div className="text-[12px] text-muted">
             {ROLE_LABELS[e.role] ?? e.role} · {dateTime(e.at)}
           </div>
         </li>
@@ -58,40 +53,40 @@ function ResolveForm({ issue }: { issue: Issue }) {
       }}
     >
       <fieldset>
-        <legend className="mb-2 text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">Correct value</legend>
+        <legend className={label}>Correct value</legend>
         <div className="divide-y divide-rule border border-rule">
           {issue.options.map((o) => (
-            <label
-              key={o.id}
-              className={cx('flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-sunk', choice === o.id && 'bg-accent-soft hover:bg-accent-soft')}
-            >
+            <label key={o.id} className={cx('flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-sunk', choice === o.id && 'bg-accent-soft hover:bg-accent-soft')}>
               <input type="radio" name="choice" value={o.id} checked={choice === o.id} onChange={() => setChoice(o.id)} className="mt-0.5 accent-accent" />
               <span className="min-w-0 flex-1">
                 <span className="block">{o.label}</span>
                 {o.source && <SourceChip source={o.source} />}
               </span>
-              {o.id === issue.suggested_option_id && <span className="text-[11px] font-medium whitespace-nowrap text-accent">Suggested</span>}
+              {o.id === issue.suggested_option_id && (
+                <span className="text-[12px] whitespace-nowrap text-accent">
+                  {issue.suggestion_reason ? <Hint hint={issue.suggestion_reason}>Suggested</Hint> : 'Suggested'}
+                </span>
+              )}
             </label>
           ))}
           {issue.allows_custom_value && (
             <label className={cx('flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-sunk', choice === CUSTOM && 'bg-accent-soft hover:bg-accent-soft')}>
               <input type="radio" name="choice" value={CUSTOM} checked={choice === CUSTOM} onChange={() => setChoice(CUSTOM)} className="accent-accent" />
-              <span className="shrink-0">Other value</span>
+              <span className="shrink-0">Other</span>
               <input
                 aria-label="Other value"
                 value={custom}
                 onFocus={() => setChoice(CUSTOM)}
                 onChange={(e) => setCustom(e.target.value)}
-                className="h-7 min-w-0 flex-1 border border-rule-strong bg-panel px-2 text-[13px]"
+                className="h-7 min-w-0 flex-1 border border-control bg-panel px-2 text-[13px]"
               />
             </label>
           )}
         </div>
-        {issue.suggestion_reason && <p className="mt-2 text-[12px] text-ink-2">Suggested because: {issue.suggestion_reason}</p>}
       </fieldset>
 
       <label className="block">
-        <span className="text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">Note</span>
+        <span className={label}>Note</span>
         <textarea
           value={note}
           onChange={(e) => {
@@ -101,11 +96,11 @@ function ResolveForm({ issue }: { issue: Issue }) {
           rows={2}
           aria-invalid={noteError}
           aria-describedby={noteError ? 'note-error' : undefined}
-          className={cx('mt-1 block w-full border bg-panel px-2 py-1.5 text-[13px]', noteError ? 'border-crit' : 'border-rule-strong')}
+          className={cx('mt-2 block w-full border bg-panel px-2 py-1.5 text-[13px]', noteError ? 'border-crit' : 'border-control')}
         />
         {noteError && (
           <span id="note-error" className="text-[12px] text-crit">
-            Add a note explaining why this is not an issue.
+            A note is required
           </span>
         )}
       </label>
@@ -118,7 +113,7 @@ function ResolveForm({ issue }: { issue: Issue }) {
 
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={!canSave || resolve.isPending}>
-          Save resolution
+          Save
         </Button>
         <Button disabled={resolve.isPending} onClick={() => submit({ action: 'follow_up' })}>
           Needs follow-up
@@ -144,79 +139,69 @@ function ResolutionSummary({ issue, canResolve }: { issue: Issue; canResolve: bo
   if (!r) return null
   const chosen = r.option_id ? issue.options.find((o) => o.id === r.option_id)?.label : null
   return (
-    <div className="border border-rule bg-sunk px-3 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="text-[13px] font-medium">{ACTION_LABELS[r.action]}</div>
-          {(chosen || r.value != null) && <div className="font-mono text-[12px]">{chosen ?? fmtValue(r.value)}</div>}
-          {r.note && <div className="text-ink-2">“{r.note}”</div>}
-          <div className="text-[11px] text-muted">
-            {ROLE_LABELS[r.resolved_by_role] ?? r.resolved_by_role} · {dateTime(r.resolved_at)}
-          </div>
+    <div className="flex flex-wrap items-start justify-between gap-3 border border-rule bg-sunk px-3 py-3">
+      <div>
+        <div className="font-medium">{ACTION_LABELS[r.action]}</div>
+        {(chosen || r.value != null) && <div className="font-mono text-[12px]">{chosen ?? fmtValue(r.value)}</div>}
+        {r.note && <div className="text-ink-2">“{r.note}”</div>}
+        <div className="text-[12px] text-muted">
+          {ROLE_LABELS[r.resolved_by_role] ?? r.resolved_by_role} · {dateTime(r.resolved_at)}
         </div>
-        {canResolve && (
-          <Button onClick={() => reopen.mutate()} disabled={reopen.isPending}>
-            Reopen
-          </Button>
-        )}
+        {reopen.isError && <p className="mt-2 text-[12px] text-crit">{reopen.error.message}</p>}
       </div>
-      {reopen.isError && <p className="mt-2 text-[12px] text-crit">{reopen.error.message}</p>}
+      {canResolve && (
+        <Button onClick={() => reopen.mutate()} disabled={reopen.isPending}>
+          Reopen
+        </Button>
+      )}
     </div>
   )
 }
 
 export default function IssueDetail({ issueId }: { issueId: string }) {
   const query = useApi<Issue>(`/issues/${encodeURIComponent(issueId)}`)
-  const { role } = useViewer()
-  const meta = useMeta()
-  const canResolve = meta.data?.roles.find((r) => r.id === role)?.can_resolve ?? false
+  const canResolve = useCanResolve()
 
   return (
     <QueryState query={query} rows={10}>
       {(issue) => (
-        <article className="space-y-5">
+        <article className="space-y-6">
           <header>
-            <div className="flex flex-wrap items-center gap-2">
-              <SeverityTag severity={issue.severity} />
-              <IssueStatusTag status={issue.status} />
-              <span className="text-[12px] text-muted">
-                {issue.rule_label} · {issue.owner}
-              </span>
-            </div>
-            <h2 className="mt-2 font-serif text-[22px] leading-snug">{issue.title}</h2>
-            <p className="mt-1 text-ink-2">
+            <h2 className="text-[18px] leading-snug font-medium tracking-[-0.01em]">{issue.title}</h2>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
               {issue.candidate_id ? (
-                <Link to={`/candidates/${issue.candidate_id}`} className="text-accent underline-offset-2 hover:underline">
+                <Link to={`/candidates/${issue.candidate_id}`} className="text-accent underline-offset-4 hover:underline">
                   {issue.candidate_name ?? issue.candidate_id}
                 </Link>
-              ) : (
-                issue.entity_id
-              )}
-              <span className="font-mono text-[12px] text-muted">
-                {' '}
-                · {issue.entity_id}
-                {issue.department && ` · ${issue.department}`}
-              </span>
-            </p>
+              ) : null}
+              <span className="font-mono text-[12px]">{issue.entity_id}</span>
+              <SeverityLabel severity={issue.severity} />
+              <IssueStatusLabel status={issue.status} />
+              <span>{issue.owner}</span>
+            </div>
           </header>
 
           <section>
-            <h3 className="mb-2 text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">What the sources say</h3>
+            <h3 className={label}>{issue.rule_label}</h3>
             <div className="overflow-x-auto border border-rule bg-panel">
               <table className="w-full">
                 <thead>
                   <tr>
+                    <th className={th}>Source</th>
                     <th className={th}>Field</th>
                     <th className={th}>Value</th>
-                    <th className={th}>Source</th>
+                    <th className={th}>Location</th>
                   </tr>
                 </thead>
                 <tbody>
                   {issue.evidence.map((ev, i) => (
-                    <tr key={i}>
+                    <tr key={i} className="last:[&>td]:border-b-0">
+                      <td className={cx(td, 'whitespace-nowrap')}>{sourceName(ev.source.file)}</td>
                       <td className={td}>{ev.label}</td>
                       <td className={cx(td, 'font-mono text-[12px]', ev.value == null && 'text-muted')}>
-                        <MaskedValue field="evidence.value" masked={issue.masked}>{fmtValue(ev.value)}</MaskedValue>
+                        <MaskedValue field="evidence.value" masked={issue.masked}>
+                          {fmtValue(ev.value)}
+                        </MaskedValue>
                       </td>
                       <td className={td}>
                         <SourceChip source={ev.source} />
@@ -234,12 +219,12 @@ export default function IssueDetail({ issueId }: { issueId: string }) {
             ) : canResolve ? (
               <ResolveForm key={issue.id} issue={issue} />
             ) : (
-              <p className="border border-rule bg-sunk px-3 py-2.5 text-ink-2">This role can view issues but not resolve them.</p>
+              <p className="text-muted">View only</p>
             )}
           </section>
 
           <section>
-            <h3 className="mb-2 text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">History</h3>
+            <h3 className={label}>History</h3>
             <History events={issue.history} />
           </section>
         </article>

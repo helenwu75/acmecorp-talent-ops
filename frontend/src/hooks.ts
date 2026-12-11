@@ -26,3 +26,9 @@ export function useMeta() {
     staleTime: Infinity,
   })
 }
+
+export function useCanResolve(): boolean {
+  const { role } = useViewer()
+  const meta = useMeta()
+  return meta.data?.roles.find((r) => r.id === role)?.can_resolve ?? false
+}

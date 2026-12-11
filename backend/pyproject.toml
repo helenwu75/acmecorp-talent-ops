@@ -1,0 +1,27 @@
+[build-system]
+requires = ["uv_build==0.13.14"]
+build-backend = "uv_build"
+
+[project]
+name = "cognition-talent-ops"
+version = "0.1.0"
+description = "Backend API for Cognition Talent Ops"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.167.0",
+    "pandas==3.1.2",
+    "pydantic==2.14.4",
+    "uvicorn[standard]==0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx==0.29.0",
+    "pytest==9.2.0",
+]
+
+[tool.uv]
+
+[tool.uv.build-backend]
+module-name = "talentops"
+module-root = "."

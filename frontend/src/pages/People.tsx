@@ -1,7 +1,7 @@
 import { useSearchParams } from 'react-router'
 import { toQuery } from '../api'
-import { DataTable, Empty, Hint, MaskedValue, PageHeader, Panel, QueryState, SearchInput, Section, Select, type Column } from '../components/ui'
-import { cx } from '../components/styles'
+import { MonthlyBars } from '../components/charts'
+import { DataTable, Empty, Hint, MaskedValue, PageHeader, Panel, QueryState, SearchInput, Section, Select, Stats, type Column } from '../components/ui'
 import { date, money, num } from '../format'
 import type { People, PersonEvent } from '../types'
 import { useApi, useMeta } from '../hooks'
@@ -33,7 +33,7 @@ function deptColumns(rows: DeptRow[]): Column<DeptRow>[] {
       key: 'net_change',
       header: 'Net change',
       align: 'right',
-      render: (r) => <span className={cx(r.net_change < 0 ? 'text-crit' : r.net_change > 0 && 'text-ok')}>{r.net_change > 0 ? `+${r.net_change}` : r.net_change}</span>,
+      render: (r) => (r.net_change > 0 ? `+${r.net_change}` : r.net_change),
       sortValue: (r) => r.net_change,
       footer: net > 0 ? `+${net}` : net,
     },
@@ -89,6 +89,21 @@ const EVENT_COLUMNS: Column<PersonEvent>[] = [
   },
 ]
 
+function byMonth(events: PersonEvent[]) {
+  const months = new Map<string, [number, number]>()
+  for (const e of [...events].sort((a, b) => a.event_date.localeCompare(b.event_date))) {
+    const key = e.event_date.slice(0, 7)
+    const m = months.get(key) ?? [0, 0]
+    if (e.event_type === 'Hire') m[0] += 1
+    if (e.event_type === 'Termination') m[1] += 1
+    months.set(key, m)
+  }
+  return [...months].map(([key, values]) => ({
+    label: new Date(`${key}-01T00:00:00`).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
+    values,
+  }))
+}
+
 export default function PeoplePage() {
   const [params, setParams] = useSearchParams()
   const meta = useMeta()
@@ -117,16 +132,31 @@ export default function PeoplePage() {
         meta={
           query.data &&
           s && (
-            <>
-              <Hint hint={query.data.caveat}>{num(query.data.events.length)} events</Hint> · {num(s.reduce((n, r) => n + r.hires, 0))} hires ·{' '}
-              {num(s.reduce((n, r) => n + r.terminations, 0))} exits
-            </>
+            <Stats
+              items={[
+                [<Hint key="events" hint={query.data.caveat}>{num(query.data.events.length)}</Hint>, 'HR events'],
+                [num(s.reduce((n, r) => n + r.hires, 0)), 'hires'],
+                [num(s.reduce((n, r) => n + r.terminations, 0)), 'exits'],
+              ]}
+            />
           )
         }
       />
       <QueryState query={query} rows={12}>
         {(data) => (
           <>
+            <Section title="Hires and exits by month">
+              <Panel className="px-4 py-4">
+                <MonthlyBars
+                  months={byMonth(data.events)}
+                  series={[
+                    { label: 'Hires', tone: 'bg-accent' },
+                    { label: 'Exits', tone: 'bg-control' },
+                  ]}
+                />
+              </Panel>
+            </Section>
+
             <Section title="Net change by department">
               <Panel>
                 <DataTable columns={deptColumns(data.summary.by_department)} rows={data.summary.by_department} rowKey={(r) => r.department} />

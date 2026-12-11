@@ -1,58 +1,57 @@
 import { Link } from 'react-router'
-import { DataTable, PageHeader, Panel, QueryState, Section, SeverityLabel, type Column } from '../components/ui'
-import { cx } from '../components/styles'
+import { Bar } from '../components/charts'
+import { DataTable, Hint, PageHeader, Panel, QueryState, Section, SeverityLabel, Stats, type Column } from '../components/ui'
 import { num, ratio } from '../format'
-import type { CheckSummary, DeptPlan, HireBridge, HiringPlan, Overview } from '../types'
-import { useApi } from '../hooks'
+import { PLAN_HINTS, planByDepartment, shortClass, type DeptCounts } from '../plan'
+import type { CheckSummary, HireBridge, HiringPlan, Overview } from '../types'
+import { useApi, useCanOpen, useMeta } from '../hooks'
 
 const link = 'text-accent hover:underline underline-offset-4'
 
-function Bridge({ b }: { b: HireBridge }) {
-  const steps: { label: string; value: number; tone?: string; to?: string }[] = [
-    { label: 'Pipeline marked hired', value: b.pipeline_hired },
-    { label: 'Offer log disagrees', value: b.offer_conflicts_open, tone: b.offer_conflicts_open > 0 ? 'text-crit' : undefined, to: '/reconciliation?rule=OFFER_STATUS_CONFLICT' },
-    { label: 'Offer log accepted', value: b.offer_log_accepted, tone: 'text-accent' },
-    { label: 'Start date passed', value: b.due_to_start },
-    { label: 'Found in HR', value: b.hr_confirmed, tone: b.hr_confirmed < b.due_to_start ? 'text-crit' : undefined, to: '/reconciliation?rule=ACCEPTED_NOT_IN_HR' },
+type Step = { label: string; value: number; rule?: string; issues?: number }
+
+function hireSteps(b: HireBridge): Step[] {
+  return [
+    { label: 'Marked hired in recruiting pipeline', value: b.pipeline_hired },
+    { label: 'Not accepted in offer log', value: b.offer_conflicts_open, rule: 'OFFER_STATUS_CONFLICT', issues: b.offer_conflicts_open },
+    { label: 'Accepted in offer log', value: b.offer_log_accepted },
+    { label: 'Start date has passed', value: b.due_to_start },
+    { label: 'Found in HR records', value: b.hr_confirmed, rule: 'ACCEPTED_NOT_IN_HR', issues: b.due_to_start - b.hr_confirmed },
   ]
-  return (
-    <Panel className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
-      {steps.map((s, i) => {
-        const body = (
-          <>
-            <div className="text-[13px] text-muted">{s.label}</div>
-            <div className={cx('mt-2 text-[32px] leading-none font-medium tracking-[-0.02em] tabular', s.tone)}>{num(s.value)}</div>
-          </>
-        )
-        return (
-          <div key={s.label} className={cx('relative px-5 py-4', i > 0 && 'lg:border-l lg:border-rule')}>
-            {s.to ? (
-              <Link to={s.to} className="block hover:[&>div:first-child]:text-accent">
-                {body}
-              </Link>
-            ) : (
-              body
-            )}
-            {i < steps.length - 1 && (
-              <span aria-hidden className="absolute top-1/2 -right-[7px] z-10 hidden -translate-y-1/2 bg-panel text-[13px] leading-none text-muted lg:block">
-                →
-              </span>
-            )}
-          </div>
-        )
-      })}
-    </Panel>
-  )
 }
 
-const CHECK_COLUMNS: Column<CheckSummary>[] = [
+function stepColumns(canReview: boolean, max: number): Column<Step>[] {
+  const cols: Column<Step>[] = [
+    { key: 'label', header: 'Step', render: (s) => s.label, className: 'whitespace-nowrap' },
+    { key: 'bar', header: <span className="sr-only">Chart</span>, render: (s) => <Bar value={s.value} max={max} />, className: 'w-[45%] align-middle' },
+    { key: 'value', header: 'Hires', align: 'right', render: (s) => num(s.value), className: 'w-24' },
+  ]
+  if (canReview)
+    cols.push({
+      key: 'action',
+      header: '',
+      align: 'right',
+      className: 'w-40',
+      render: (s) =>
+        s.rule && s.issues ? (
+          <Link to={`/reconciliation?rule=${s.rule}`} className={link}>
+            Review {num(s.issues)} →
+          </Link>
+        ) : null,
+    })
+  return cols
+}
+
+const checkColumns = (hints: Record<string, string>): Column<CheckSummary>[] => [
   {
     key: 'label',
     header: 'Check',
     render: (c) => (
-      <Link to={`/reconciliation?rule=${c.rule}`} className={link}>
-        {c.label}
-      </Link>
+      <Hint hint={hints[c.rule]} focusable={false}>
+        <Link to={`/reconciliation?rule=${c.rule}`} className={link}>
+          {c.label}
+        </Link>
+      </Hint>
     ),
   },
   { key: 'severity', header: 'Severity', render: (c) => <SeverityLabel severity={c.severity} /> },
@@ -61,8 +60,7 @@ const CHECK_COLUMNS: Column<CheckSummary>[] = [
   { key: 'total', header: 'Found', align: 'right', render: (c) => num(c.total), sortValue: (c) => c.total },
 ]
 
-function deptColumns(plan: HiringPlan): Column<DeptPlan>[] {
-  const t = plan.totals
+function deptColumns(t: DeptCounts): Column<DeptCounts>[] {
   return [
     {
       key: 'department',
@@ -74,71 +72,62 @@ function deptColumns(plan: HiringPlan): Column<DeptPlan>[] {
       ),
       footer: 'Total',
     },
-    { key: 'open', header: 'Open', align: 'right', render: (d) => num(d.open), sortValue: (d) => d.open, footer: num(t.open) },
-    {
-      key: 'overdue',
-      header: 'Past target',
-      align: 'right',
-      render: (d) => <span className={cx(d.overdue_open > 0 && 'text-high')}>{num(d.overdue_open)}</span>,
-      sortValue: (d) => d.overdue_open,
-      footer: num(t.overdue_open),
-    },
-    {
-      key: 'committed',
-      header: 'Committed',
-      hint: 'Active candidates plus accepted offers that start later',
-      align: 'right',
-      render: (d) => num(d.committed),
-      sortValue: (d) => d.committed,
-      footer: num(t.committed),
-    },
-    {
-      key: 'coverage',
-      header: 'Coverage',
-      hint: 'Committed candidates per open seat',
-      align: 'right',
-      render: (d) => <span className={cx(d.coverage_ratio != null && d.coverage_ratio < 1 && 'text-crit')}>{ratio(d.coverage_ratio)}</span>,
-      sortValue: (d) => d.coverage_ratio,
-      footer: ratio(t.open ? t.committed / t.open : null),
-    },
+    { key: 'open', header: 'Open seats', align: 'right', render: (d) => num(d.open), sortValue: (d) => d.open, footer: num(t.open) },
+    { key: 'overdue', header: 'Past target', hint: PLAN_HINTS.overdue, align: 'right', render: (d) => num(d.overdue_open), sortValue: (d) => d.overdue_open, footer: num(t.overdue_open) },
+    { key: 'starting', header: 'Starting soon', hint: PLAN_HINTS.starting, align: 'right', render: (d) => num(d.starting), sortValue: (d) => d.starting, footer: num(t.starting) },
+    { key: 'interviewing', header: 'Interviewing', hint: PLAN_HINTS.interviewing, align: 'right', render: (d) => num(d.interviewing), sortValue: (d) => d.interviewing, footer: num(t.interviewing) },
+    { key: 'per_seat', header: 'Per open seat', hint: PLAN_HINTS.perSeat, align: 'right', render: (d) => <span className={shortClass(d.per_seat)}>{ratio(d.per_seat)}</span>, sortValue: (d) => d.per_seat, footer: ratio(t.per_seat) },
   ]
 }
 
 export default function OverviewPage() {
+  const ruleHints = Object.fromEntries((useMeta().data?.rules ?? []).map((r) => [r.rule, r.description]))
   const query = useApi<Overview>('/overview')
   const plan = useApi<HiringPlan>('/hiring-plan')
+  const canReview = useCanOpen('reconciliation')
   const k = query.data?.kpis
   const openTotal = k ? k.open_issues.critical + k.open_issues.high + k.open_issues.medium + k.open_issues.low : null
   return (
     <div className="space-y-8">
       <PageHeader
         title="Overview"
-        meta={k && `${num(openTotal)} open issues · ${num(k.open_issues.critical)} critical · ${num(k.overdue_seats)} of ${num(k.open_seats)} open seats past target`}
+        meta={
+          k && (
+            <Stats
+              items={[
+                [num(openTotal), 'open issues'],
+                [num(k.open_issues.critical), 'critical'],
+                [`${num(k.overdue_seats)} of ${num(k.open_seats)}`, 'open seats past target'],
+              ]}
+            />
+          )
+        }
       />
       <QueryState query={query} rows={12}>
         {(o) => (
           <>
             <Section title="Hires">
-              <Bridge b={o.hire_bridge} />
+              <Panel>
+                <DataTable columns={stepColumns(canReview, o.hire_bridge.pipeline_hired)} rows={hireSteps(o.hire_bridge)} rowKey={(s) => s.label} />
+              </Panel>
             </Section>
-            <div className="grid gap-8 min-[1400px]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+            <Section title="Open seats by department" aside={<Link to="/hiring-plan" className={link}>Hiring Plan →</Link>}>
+              <Panel>
+                <QueryState query={plan}>
+                  {(p) => {
+                    const { rows, total } = planByDepartment(p)
+                    return <DataTable columns={deptColumns(total)} rows={rows} rowKey={(d) => d.department} initialSort={{ key: 'overdue', dir: 'desc' }} />
+                  }}
+                </QueryState>
+              </Panel>
+            </Section>
+            {canReview && (
               <Section title="Open issues by check" aside={<Link to="/reconciliation" className={link}>Reconciliation →</Link>}>
                 <Panel>
-                  <DataTable
-                    columns={CHECK_COLUMNS}
-                    rows={o.checks.filter((c) => c.total > 0)}
-                    rowKey={(c) => c.rule}
-                  />
+                  <DataTable columns={checkColumns(ruleHints)} rows={o.checks.filter((c) => c.total > 0)} rowKey={(c) => c.rule} />
                 </Panel>
               </Section>
-              <Section title="Open seats by department" aside={<Link to="/hiring-plan" className={link}>Hiring Plan →</Link>}>
-                <Panel>
-                  <QueryState query={plan}>
-                    {(p) => <DataTable columns={deptColumns(p)} rows={p.by_department} rowKey={(d) => d.department} initialSort={{ key: 'overdue', dir: 'desc' }} />}
-                  </QueryState>
-                </Panel>
-              </Section>
-            </div>
+            )}
           </>
         )}
       </QueryState>

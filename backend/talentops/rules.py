@@ -13,70 +13,70 @@ RULES = {
         "critical",
         "Hiring outcome",
         "Recruiting Ops",
-        "Pipeline and offer-log offer outcomes disagree.",
+        "The pipeline and offer log record different outcomes for the same offer.",
     ),
     "HR_HIRE_ATS_CONFLICT": (
         "Hired in HR, still open in recruiting",
         "critical",
         "Hiring outcome",
         "People Ops",
-        "An HR hire event matches a pipeline candidate not marked Hired.",
+        "HR has a hire record, but recruiting doesn't show the candidate as hired.",
     ),
     "ACCEPTED_NOT_IN_HR": (
         "Accepted offer missing from HR",
         "high",
         "Hiring outcome",
         "People Ops",
-        "An accepted offer has started but has no linked HR hire event.",
+        "The start date has passed, but HR has no hire record.",
     ),
     "LETTER_TERM_MISMATCH": (
         "Offer letter term missing from offer record",
         "high",
         "Offer terms",
         "Compensation",
-        "A signed offer letter term is missing or differs in the offer log.",
+        "The signed letter has a term the offer log is missing or records differently.",
     ),
     "BONUS_TERMS_CONFLICT": (
         "Bonus terms disagree",
         "medium",
         "Offer terms",
         "Compensation",
-        "The performance-bonus detail percentage differs from the bonus target.",
+        "The bonus percentage in the offer details doesn't match the bonus target.",
     ),
     "OFFER_DATE_MISMATCH": (
         "Offer date mismatch",
         "medium",
         "Dates",
         "Recruiting Ops",
-        "The pipeline offer-extended date differs from the offer-log date.",
+        "The pipeline and offer log have different offer dates.",
     ),
     "CLOSE_BEFORE_OFFER": (
         "Offer closed before it was sent",
         "high",
         "Dates",
         "Recruiting Ops",
-        "The pipeline close date is earlier than the offer-extended date.",
+        "The offer is marked closed before the date it was sent.",
     ),
     "STALE_NEGOTIATION": (
         "Offer negotiation overdue",
         "medium",
         "Dates",
         "Recruiting Ops",
-        "An offer has remained in Negotiating for more than 14 days.",
+        "The offer has been in negotiation for more than 14 days.",
     ),
     "STAGE_AGE_INVALID": (
         "Stage age exceeds process age",
         "low",
         "Dates",
         "Recruiting Ops",
-        "Days in the current stage exceed total days in process.",
+        "Days in the current stage is higher than total days in process.",
     ),
     "MISSING_EXIT_REASON": (
         "Missing exit reason",
         "low",
         "Process data",
         "Recruiting Ops",
-        "A rejected or withdrawn candidate has no rejection reason.",
+        "The candidate was rejected or withdrew, but no reason is recorded.",
     ),
 }
 
@@ -211,7 +211,7 @@ def offer_status_conflicts(data: SourceData) -> list[dict[str, Any]]:
                         data.source("offer_log.csv", offer, "offer_status"),
                     ),
                 ],
-                suggestion_reason="Offer log has an explicit status and close date.",
+                suggestion_reason="The offer log has a status and close date",
                 suggested_option_id="offer_log",
             )
         )
@@ -236,7 +236,7 @@ def hr_hire_ats_conflicts(data: SourceData) -> list[dict[str, Any]]:
                     "employee",
                     employee["employee_id"],
                     candidate,
-                    title=f"HR records a hire; pipeline disposition is {candidate['disposition']}",
+                    title=f"HR records a hire; recruiting shows {candidate['disposition']}",
                     candidate_id=candidate["candidate_id"],
                     evidence=[
                         _evidence(
@@ -265,7 +265,7 @@ def hr_hire_ats_conflicts(data: SourceData) -> list[dict[str, Any]]:
                         ),
                     ],
                     suggested_option_id="people_events",
-                    suggestion_reason="HR has a dated hire event.",
+                    suggestion_reason="HR recorded a hire date",
                 )
             )
     return issues
@@ -422,7 +422,7 @@ def letter_term_mismatches(data: SourceData) -> list[dict[str, Any]]:
                         ),
                     ],
                     suggested_option_id="letter",
-                    suggestion_reason="Signed letter is the contractual source.",
+                    suggestion_reason="The signed letter is the binding version",
                 )
             )
 
@@ -462,7 +462,7 @@ def letter_term_mismatches(data: SourceData) -> list[dict[str, Any]]:
                         _option("offer_log", f"Use offer log: {csv_value}", csv_value, offer_source),
                     ],
                     suggested_option_id="letter",
-                    suggestion_reason="Signed letter is the contractual source.",
+                    suggestion_reason="The signed letter is the binding version",
                 )
             )
 
@@ -510,7 +510,7 @@ def letter_term_mismatches(data: SourceData) -> list[dict[str, Any]]:
                         _option("offer_log", "Use offer log: blank", None, offer_source),
                     ],
                     suggested_option_id="letter",
-                    suggestion_reason="Signed letter is the contractual source.",
+                    suggestion_reason="The signed letter is the binding version",
                 )
             )
     return issues
@@ -642,7 +642,7 @@ def offer_date_mismatches(data: SourceData) -> list[dict[str, Any]]:
                 ],
                 suggested_option_id="offer_log" if suggested else None,
                 suggestion_reason=(
-                    "Matches the offer letter date." if suggested else None
+                    "Matches the offer letter" if suggested else None
                 ),
             )
         )

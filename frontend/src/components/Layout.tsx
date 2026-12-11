@@ -1,22 +1,27 @@
 import { useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { Link, NavLink } from 'react-router'
+import { Link, Navigate, NavLink, useLocation } from 'react-router'
 import { date } from '../format'
-import type { IssueList, RoleId } from '../types'
-import { useApi, useMeta, useViewer } from '../hooks'
+import type { IssueList, PageId, RoleId } from '../types'
+import { useApi, useMeta, usePages, useViewer } from '../hooks'
 import Logomark from './Logomark'
 import { cx } from './styles'
 import { Select } from './ui'
 
-const NAV = [
-  { to: '/', label: 'Overview', end: true },
-  { to: '/reconciliation', label: 'Reconciliation' },
-  { to: '/candidates', label: 'Candidates' },
-  { to: '/hiring-plan', label: 'Hiring Plan' },
-  { to: '/people', label: 'People' },
-  { to: '/reports', label: 'Reports' },
-  { to: '/sources', label: 'Sources' },
+const NAV: { to: string; label: string; page: PageId; end?: boolean }[] = [
+  { to: '/', label: 'Overview', page: 'overview', end: true },
+  { to: '/reconciliation', label: 'Reconciliation', page: 'reconciliation' },
+  { to: '/candidates', label: 'Candidates', page: 'candidates' },
+  { to: '/hiring-plan', label: 'Hiring Plan', page: 'hiring_plan' },
+  { to: '/people', label: 'People', page: 'people' },
+  { to: '/reports', label: 'Reports', page: 'reports' },
+  { to: '/sources', label: 'Sources', page: 'sources' },
 ]
+
+function pageFor(pathname: string): PageId | null {
+  if (pathname === '/') return 'overview'
+  return NAV.find((n) => n.to !== '/' && (pathname === n.to || pathname.startsWith(`${n.to}/`)))?.page ?? null
+}
 
 function ViewAs() {
   const meta = useMeta()
@@ -51,6 +56,11 @@ function OpenCount() {
 
 export default function Layout({ children }: { children: ReactNode }) {
   const meta = useMeta()
+  const pages = usePages()
+  const { pathname } = useLocation()
+  const nav = pages ? NAV.filter((n) => pages.includes(n.page)) : []
+  const current = pageFor(pathname)
+  const blocked = pages && current && !pages.includes(current)
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
       <aside className="border-b border-rule lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-r lg:border-b-0">
@@ -59,7 +69,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <span className="text-[15px] font-medium tracking-[-0.01em]">Talent Ops</span>
         </Link>
         <nav aria-label="Main" className="flex gap-5 overflow-x-auto px-6 pb-3 lg:flex-col lg:gap-0 lg:overflow-visible lg:pb-0">
-          {NAV.map((item) => (
+          {nav.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -74,17 +84,17 @@ export default function Layout({ children }: { children: ReactNode }) {
               }
             >
               {item.label}
-              {item.to === '/reconciliation' && <OpenCount />}
+              {item.page === 'reconciliation' && <OpenCount />}
             </NavLink>
           ))}
         </nav>
         <div className="border-t border-rule px-6 py-3 lg:mt-auto lg:border-t-0 lg:pt-4 lg:pb-8">
           <ViewAs />
-          {meta.data && <p className="mt-3 font-mono text-[12px] text-muted">As of {date(meta.data.as_of_date)}</p>}
+          {meta.data && <p className="mt-3 text-[12px] text-muted">As of {date(meta.data.as_of_date)}</p>}
         </div>
       </aside>
       <main className="min-w-0 px-5 py-6 lg:px-12 lg:py-10">
-        <div className="mx-auto max-w-[1280px]">{children}</div>
+        <div className="mx-auto max-w-[1280px]">{blocked ? <Navigate to={nav[0]?.to ?? '/'} replace /> : pages ? children : null}</div>
       </main>
     </div>
   )

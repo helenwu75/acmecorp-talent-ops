@@ -30,6 +30,9 @@ Patterns that make an internal tool read as machine-generated. Each entry: the t
 | V7 | Coverage bars as decoration | Bar next to a ratio that already says 0.42× | Keep bar only where it replaces the number |
 | V8 | Off-brand fonts | Inter / Source Serif / Plex Mono | Geist / Newsreader / Geist Mono |
 | V9 | Generic square favicon/logo | Outlined square | Cognition logomark |
+| V10 | Middle-dot run-on subtitles | "253 open issues · 16 critical · 58 of 86…" | Labelled numbers with spacing, or a small table |
+| V11 | Colored numbers with no key | Red/blue values in tables | Black values; color only on a labelled status or a chart legend |
+| V12 | Unlabelled card strip | Five boxes of numbers for the hires chain | Table with a Step column, a bar per row, "Review N →" links |
 
 ## Interaction
 
@@ -38,3 +41,6 @@ Patterns that make an internal tool read as machine-generated. Each entry: the t
 | I1 | Controls that look clickable but don't act (whole table row hover without link) | Hover only on rows that navigate |
 | I2 | One-at-a-time workflow for 52 identical issues | Bulk resolve per check |
 | I3 | Static demo data with no way to change inputs | Sources page: upload a corrected file, re-run checks, show what changed |
+| I4 | Native `title` tooltips (slow, often never shown) behind a help cursor | Custom tooltip on hover and keyboard focus |
+| I5 | Invented metric names | "Committed", "Coverage" | Recruiting terms: Starting soon, Interviewing, Per open seat |
+| I6 | Every page shown to every role | Leadership sees Sources | Sidebar and API both filtered by role |

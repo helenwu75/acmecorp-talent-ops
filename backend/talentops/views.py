@@ -853,7 +853,7 @@ def people(
     return {
         "events": events,
         "summary": {"by_department": by_department, "by_location": by_location},
-        "caveat": "Event extract, not a current roster. No candidate or offer key links these records to recruiting.",
+        "caveat": "A log of HR events, not a full employee list. It has no candidate or offer ID, so it can't be matched to recruiting.",
     }
 
 

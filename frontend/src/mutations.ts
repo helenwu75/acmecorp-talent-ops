@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from './api'
-import type { Issue, ResolveAction, UploadResult } from './types'
+import type { CandidateEditResult, Issue, ResolveAction, UploadResult } from './types'
 import { useViewer } from './hooks'
 
 export interface ResolveBody {
@@ -65,4 +65,37 @@ export function useUpload() {
     },
     onSuccess: () => queryClient.invalidateQueries(),
   })
+}
+
+export interface NewCandidate {
+  candidate_name: string
+  role: string
+  department: string
+  level: string
+  hiring_manager: string
+  source: string
+  applied_date?: string
+}
+
+export function useCandidateEdit() {
+  const { role, manager } = useViewer()
+  const queryClient = useQueryClient()
+  const send = (path: string, method: string, body?: unknown) =>
+    apiFetch<CandidateEditResult>(path, { role, manager }, { method, body: body === undefined ? undefined : JSON.stringify(body) })
+  const onSuccess = () => queryClient.invalidateQueries()
+  return {
+    add: useMutation({ mutationFn: (c: NewCandidate) => send('/candidates', 'POST', c), onSuccess }),
+    update: useMutation({
+      mutationFn: ({ id, stage, rejection_reason }: { id: string; stage: string; rejection_reason?: string }) =>
+        send(`/candidates/${encodeURIComponent(id)}`, 'PATCH', { stage, rejection_reason }),
+      onSuccess,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => send(`/candidates/${encodeURIComponent(id)}`, 'DELETE'),
+      onSuccess: (_, id) => {
+        queryClient.removeQueries({ queryKey: [`/candidates/${encodeURIComponent(id)}`] })
+        return onSuccess()
+      },
+    }),
+  }
 }

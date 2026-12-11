@@ -37,7 +37,7 @@ export function sourceLabel(ref: SourceRef): string {
   const parts = [ref.file]
   if (ref.row != null) parts.push(ref.file.startsWith('offer_letters/') ? `line ${ref.row}` : `row ${ref.row}`)
   if (ref.column) parts.push(ref.column)
-  return parts.join(' · ')
+  return parts.join(', ')
 }
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -49,9 +49,9 @@ export const ROLE_LABELS: Record<string, string> = {
 
 export const DRIVER_LABELS: Record<string, string> = {
   no_pipeline: 'No candidates',
-  low_coverage: 'Low coverage',
+  low_coverage: 'Too few candidates',
   overdue: 'Past target date',
-  stalled_pipeline: 'Stalled pipeline',
+  stalled_pipeline: 'Candidates waiting 21+ days',
 }
 
 export function sourceName(file: string): string {
@@ -81,4 +81,7 @@ export const ACTION_LABELS: Record<AuditEvent['action'], string> = {
   dismiss: 'Marked not an issue',
   reopen: 'Reopened',
   source_uploaded: 'Replaced file',
+  candidate_added: 'Added candidate',
+  candidate_updated: 'Changed stage',
+  candidate_removed: 'Removed candidate',
 }

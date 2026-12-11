@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ApiError, download } from '../api'
-import { Button, DataTable, Dot, ErrorNote, PageHeader, Panel, QueryState, Section, type Column } from '../components/ui'
+import { Button, DataTable, Dot, ErrorNote, PageHeader, Panel, QueryState, Section, Stats, type Column } from '../components/ui'
 import { dateTime, num } from '../format'
 import { useReset, useUpload } from '../mutations'
 import type { SourceFile, UploadError } from '../types'
@@ -82,7 +82,7 @@ export default function SourcesPage() {
     <div className="space-y-8">
       <PageHeader
         title="Sources"
-        meta={query.data && `${num(query.data.files.length)} files · ${num(query.data.files.filter((f) => f.origin === 'uploaded').length)} replaced`}
+        meta={query.data && <Stats items={[[num(query.data.files.length), 'files'], [num(query.data.files.filter((f) => f.origin === 'uploaded').length), 'replaced']]} />}
         actions={
           viewer.role === 'people_ops' && (
             <Button

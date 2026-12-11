@@ -1,7 +1,7 @@
 import { useQuery, type UseQueryOptions } from '@tanstack/react-query'
 import { useContext } from 'react'
 import { apiFetch } from './api'
-import type { Meta } from './types'
+import type { Meta, PageId } from './types'
 import { ViewerContext, type ViewerState } from './viewer-context'
 
 export function useViewer(): ViewerState {
@@ -31,4 +31,14 @@ export function useCanResolve(): boolean {
   const { role } = useViewer()
   const meta = useMeta()
   return meta.data?.roles.find((r) => r.id === role)?.can_resolve ?? false
+}
+
+export function usePages(): PageId[] | null {
+  const { role } = useViewer()
+  const meta = useMeta()
+  return meta.data?.roles.find((r) => r.id === role)?.pages ?? null
+}
+
+export function useCanOpen(page: PageId): boolean {
+  return usePages()?.includes(page) ?? false
 }

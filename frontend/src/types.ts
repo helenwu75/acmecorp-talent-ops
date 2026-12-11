@@ -49,7 +49,7 @@ export interface Resolution {
 export interface AuditEvent {
   id: number
   issue_id: string
-  action: ResolveAction | 'reopen' | 'source_uploaded'
+  action: ResolveAction | 'reopen' | 'source_uploaded' | 'candidate_added' | 'candidate_updated' | 'candidate_removed'
   value: Value
   note: string | null
   role: string
@@ -70,6 +70,15 @@ export interface Role {
   label: string
   description: string
   can_resolve: boolean
+  pages: PageId[]
+}
+export type PageId = 'overview' | 'reconciliation' | 'candidates' | 'hiring_plan' | 'people' | 'reports' | 'sources'
+export type CandidateEditResult = {
+  candidate_id: string
+  added: string[]
+  cleared: string[]
+  open_total: number
+  open_by_severity: Record<Severity, number>
 }
 export interface RuleMeta {
   rule: string
@@ -89,6 +98,9 @@ export interface Meta {
   locations: string[]
   sources: { file: string; rows: number; sha256: string; loaded_at: string }[]
   rules: RuleMeta[]
+  candidate_sources: string[]
+  plan_levels: Record<string, string[]>
+  stages: string[]
 }
 export type TrustedStatus = 'Active' | 'Rejected' | 'Withdrew' | 'Hired' | 'Declined' | 'Negotiating' | 'Unverified'
 export interface CandidateSummary {

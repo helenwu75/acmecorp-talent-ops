@@ -1,30 +1,28 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { ACTION_LABELS, dateTime, ROLE_LABELS, sourceName, value as fmtValue } from '../format'
+import { ACTION_LABELS, dateTime, ROLE_LABELS, sourceLabel, sourceName, value as fmtValue } from '../format'
 import { useReopen, useResolve, type ResolveBody } from '../mutations'
 import type { AuditEvent, Issue } from '../types'
-import { useApi, useCanResolve } from '../hooks'
-import { Button, Hint, IssueStatusLabel, MaskedValue, QueryState, SeverityLabel, SourceChip } from './ui'
-import { cx, td, th } from './styles'
+import { useApi, useCanResolve, useMeta } from '../hooks'
+import { Button, Hint, IssueStatusLabel, MaskedValue, QueryState, SeverityLabel } from './ui'
+import { cx, td } from './styles'
 
 const CUSTOM = '__custom__'
-
 
 const label = 'mb-2 text-[13px] font-medium'
 
 function History({ events }: { events: AuditEvent[] }) {
-  if (events.length === 0) return <p className="text-muted">No decisions yet</p>
   return (
     <ol className="space-y-2">
       {events.map((e) => (
         <li key={e.id} className="border-l-2 border-rule-strong pl-3">
           <div>
             <span className="font-medium">{ACTION_LABELS[e.action]}</span>
-            {e.value != null && <span className="font-mono text-[12px]"> · {fmtValue(e.value)}</span>}
+            {e.value != null && <span className="ml-2 font-mono text-[12px]">{fmtValue(e.value)}</span>}
           </div>
           {e.note && <div className="text-ink-2">“{e.note}”</div>}
           <div className="text-[12px] text-muted">
-            {ROLE_LABELS[e.role] ?? e.role} · {dateTime(e.at)}
+            {ROLE_LABELS[e.role] ?? e.role}, {dateTime(e.at)}
           </div>
         </li>
       ))}
@@ -53,15 +51,12 @@ function ResolveForm({ issue }: { issue: Issue }) {
       }}
     >
       <fieldset>
-        <legend className={label}>Correct value</legend>
+        <legend className={label}>Which is correct?</legend>
         <div className="divide-y divide-rule border border-rule">
           {issue.options.map((o) => (
             <label key={o.id} className={cx('flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-sunk', choice === o.id && 'bg-accent-soft hover:bg-accent-soft')}>
               <input type="radio" name="choice" value={o.id} checked={choice === o.id} onChange={() => setChoice(o.id)} className="mt-0.5 accent-accent" />
-              <span className="min-w-0 flex-1">
-                <span className="block">{o.label}</span>
-                {o.source && <SourceChip source={o.source} />}
-              </span>
+              <span className="min-w-0 flex-1">{o.label.replace(/^(Use [^:]+):[\s\S]*$/, '$1')}</span>
               {o.id === issue.suggested_option_id && (
                 <span className="text-[12px] whitespace-nowrap text-accent">
                   {issue.suggestion_reason ? <Hint hint={issue.suggestion_reason}>Suggested</Hint> : 'Suggested'}
@@ -86,7 +81,7 @@ function ResolveForm({ issue }: { issue: Issue }) {
       </fieldset>
 
       <label className="block">
-        <span className={label}>Note</span>
+        <span className={label}>Note (optional)</span>
         <textarea
           value={note}
           onChange={(e) => {
@@ -100,7 +95,7 @@ function ResolveForm({ issue }: { issue: Issue }) {
         />
         {noteError && (
           <span id="note-error" className="text-[12px] text-crit">
-            A note is required
+            Add a note to mark this as not an issue
           </span>
         )}
       </label>
@@ -145,7 +140,7 @@ function ResolutionSummary({ issue, canResolve }: { issue: Issue; canResolve: bo
         {(chosen || r.value != null) && <div className="font-mono text-[12px]">{chosen ?? fmtValue(r.value)}</div>}
         {r.note && <div className="text-ink-2">“{r.note}”</div>}
         <div className="text-[12px] text-muted">
-          {ROLE_LABELS[r.resolved_by_role] ?? r.resolved_by_role} · {dateTime(r.resolved_at)}
+          {ROLE_LABELS[r.resolved_by_role] ?? r.resolved_by_role}, {dateTime(r.resolved_at)}
         </div>
         {reopen.isError && <p className="mt-2 text-[12px] text-crit">{reopen.error.message}</p>}
       </div>
@@ -158,6 +153,16 @@ function ResolutionSummary({ issue, canResolve }: { issue: Issue; canResolve: bo
   )
 }
 
+function fieldName(label: string, source: string) {
+  const rest = label.replace(new RegExp(`^(${source}|offer letter|pipeline|offer log|HR)\\s+`, 'i'), '')
+  return rest.charAt(0).toUpperCase() + rest.slice(1)
+}
+
+function RuleName({ rule, label }: { rule: string; label: string }) {
+  const hint = useMeta().data?.rules.find((r) => r.rule === rule)?.description
+  return hint ? <Hint hint={hint}>{label}</Hint> : label
+}
+
 export default function IssueDetail({ issueId }: { issueId: string }) {
   const query = useApi<Issue>(`/issues/${encodeURIComponent(issueId)}`)
   const canResolve = useCanResolve()
@@ -167,50 +172,43 @@ export default function IssueDetail({ issueId }: { issueId: string }) {
       {(issue) => (
         <article className="space-y-6">
           <header>
+            <p className="mb-1 text-[13px] text-muted">
+              <RuleName rule={issue.rule} label={issue.rule_label} />
+            </p>
             <h2 className="text-[18px] leading-snug font-medium tracking-[-0.01em]">{issue.title}</h2>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
-              {issue.candidate_id ? (
+            <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-muted">
+              {issue.candidate_id && (
                 <Link to={`/candidates/${issue.candidate_id}`} className="text-accent underline-offset-4 hover:underline">
                   {issue.candidate_name ?? issue.candidate_id}
                 </Link>
-              ) : null}
-              <span className="font-mono text-[12px]">{issue.entity_id}</span>
+              )}
               <SeverityLabel severity={issue.severity} />
-              <IssueStatusLabel status={issue.status} />
-              <span>{issue.owner}</span>
+              {issue.status !== 'open' && <IssueStatusLabel status={issue.status} />}
+              <span>
+                Owner <span className="text-ink">{issue.owner}</span>
+              </span>
             </div>
           </header>
 
           <section>
-            <h3 className={label}>{issue.rule_label}</h3>
-            <div className="overflow-x-auto border border-rule bg-panel">
-              <table className="w-full">
-                <thead>
-                  <tr>
-                    <th className={th}>Source</th>
-                    <th className={th}>Field</th>
-                    <th className={th}>Value</th>
-                    <th className={th}>Location</th>
+            <h3 className={label}>What each record says</h3>
+            <table className="w-full border border-rule bg-panel">
+              <tbody>
+                {issue.evidence.map((ev, i) => (
+                  <tr key={i} className="last:[&>td]:border-b-0">
+                    <th scope="row" className={cx(td, 'w-[38%] text-left align-top font-normal')}>
+                      <Hint hint={sourceLabel(ev.source)}>{sourceName(ev.source.file)}</Hint>
+                      <div className="text-[12px] text-muted">{fieldName(ev.label, sourceName(ev.source.file))}</div>
+                    </th>
+                    <td className={cx(td, 'align-top', ev.value == null && 'text-muted')}>
+                      <MaskedValue field="evidence.value" masked={issue.masked}>
+                        {fmtValue(ev.value)}
+                      </MaskedValue>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {issue.evidence.map((ev, i) => (
-                    <tr key={i} className="last:[&>td]:border-b-0">
-                      <td className={cx(td, 'whitespace-nowrap')}>{sourceName(ev.source.file)}</td>
-                      <td className={td}>{ev.label}</td>
-                      <td className={cx(td, 'font-mono text-[12px]', ev.value == null && 'text-muted')}>
-                        <MaskedValue field="evidence.value" masked={issue.masked}>
-                          {fmtValue(ev.value)}
-                        </MaskedValue>
-                      </td>
-                      <td className={td}>
-                        <SourceChip source={ev.source} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
           </section>
 
           <section>
@@ -223,10 +221,12 @@ export default function IssueDetail({ issueId }: { issueId: string }) {
             )}
           </section>
 
-          <section>
-            <h3 className={label}>History</h3>
-            <History events={issue.history} />
-          </section>
+          {issue.history.length > 0 && (
+            <section>
+              <h3 className={label}>History</h3>
+              <History events={issue.history} />
+            </section>
+          )}
         </article>
       )}
     </QueryState>

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { download, toQuery } from '../api'
 import IssueDetail from '../components/IssueDetail'
-import { Button, DataTable, Empty, IssueStatusLabel, PageHeader, Panel, QueryState, SearchInput, Select, SeverityLabel, Tabs, type Column } from '../components/ui'
+import { Button, DataTable, Empty, IssueStatusLabel, PageHeader, Panel, QueryState, SearchInput, Select, SeverityLabel, Stats, Tabs, type Column } from '../components/ui'
 import { cx } from '../components/styles'
 import { ACTION_LABELS, dateTime, num, OPTION_NAMES, ROLE_LABELS, value as fmtValue } from '../format'
 import { useBulkResolve, useReset } from '../mutations'
@@ -24,7 +24,7 @@ const LOG_COLUMNS: Column<AuditEvent>[] = [
     header: 'Issue',
     render: (e) => (
       <Link
-        to={e.action === 'source_uploaded' ? '/sources' : `/reconciliation/${encodeURIComponent(e.issue_id)}`}
+        to={e.action === 'source_uploaded' ? '/sources' : e.action.startsWith('candidate_') ? `/candidates/${encodeURIComponent(e.issue_id)}` : `/reconciliation/${encodeURIComponent(e.issue_id)}`}
         className="font-mono text-[12px] text-accent underline-offset-4 hover:underline"
       >
         {e.issue_id}
@@ -130,7 +130,7 @@ export default function ReconciliationPage() {
     <div className="space-y-5">
       <PageHeader
         title="Reconciliation"
-        meta={sev && `${num(open.data?.counts.by_status.open)} open · ${num(sev.critical)} critical · ${num(sev.high)} high`}
+        meta={sev && <Stats items={[[num(open.data?.counts.by_status.open), 'open'], [num(sev.critical), 'critical'], [num(sev.high), 'high']]} />}
         actions={<Button onClick={() => void download(`/issues.csv${toQuery(filters)}`, viewer, 'issues.csv')}>Export CSV</Button>}
       />
       <Tabs
@@ -184,7 +184,7 @@ export default function ReconciliationPage() {
           </div>
           {filters.rule && canResolve && status === 'open' && <BulkResolve key={filters.rule} rule={filters.rule} />}
 
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]">
             <Panel className={cx('min-w-0 self-start', issueId && 'max-xl:hidden')}>
               <QueryState query={list}>
                 {(data) =>
@@ -210,9 +210,10 @@ export default function ReconciliationPage() {
                                   {i.status === 'open' ? <SeverityLabel severity={i.severity} /> : <IssueStatusLabel status={i.status} />}
                                 </span>
                               </div>
-                              <div className="mt-0.5 truncate text-[12px] text-muted">
+                              <div className="mt-0.5 flex gap-3 truncate text-[12px] text-muted">
                                 <span className="font-mono">{i.entity_id}</span>
-                                {i.candidate_name && ` · ${i.candidate_name}`} · {i.rule_label}
+                                {i.candidate_name && <span>{i.candidate_name}</span>}
+                                <span className="truncate">{i.rule_label}</span>
                               </div>
                             </Link>
                           </li>

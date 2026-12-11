@@ -438,7 +438,7 @@ def create_app() -> FastAPI:
         department: str | None = None,
         owner: str | None = None,
         q: str | None = None,
-        ):
+    ):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
         require_page(viewer, "reconciliation")

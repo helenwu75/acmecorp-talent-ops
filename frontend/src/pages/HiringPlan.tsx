@@ -1,32 +1,41 @@
 import { Link, useSearchParams } from 'react-router'
-import { DataTable, Hint, MaskedValue, PageHeader, Panel, PlanStatusLabel, QueryState, Select, type Column } from '../components/ui'
+import { Legend, StackedBar } from '../components/charts'
 import { cx } from '../components/styles'
+import { DataTable, Hint, MaskedValue, PageHeader, Panel, PlanStatusLabel, QueryState, Select, Stats, type Column } from '../components/ui'
 import { date, DRIVER_LABELS, moneyCompact, num, ratio } from '../format'
 import type { DeptPlan, HiringPlan, PlanRow } from '../types'
-import { useApi } from '../hooks'
+import { useApi, useCanOpen } from '../hooks'
+import { PLAN_HINTS, planByDepartment, shortClass, type DeptCounts } from '../plan'
 
-type Row = { kind: 'dept'; d: DeptPlan; budgetMasked: boolean } | { kind: 'row'; r: PlanRow }
+type Row = { kind: 'dept'; d: DeptPlan; c: DeptCounts; budgetMasked: boolean } | { kind: 'row'; r: PlanRow }
 
 const dash = <span className="text-muted">—</span>
 
-function columns(plan: HiringPlan): Column<Row>[] {
+function columns(plan: HiringPlan, total: DeptCounts, linkLevels: boolean): Column<Row>[] {
   const t = plan.totals
   return [
-    { key: 'department', header: 'Department', render: (x) => (x.kind === 'dept' ? x.d.department : ''), className: 'whitespace-nowrap', footer: 'Total' },
     {
-      key: 'level',
-      header: 'Level',
+      key: 'seat',
+      header: 'Department / level',
       render: (x) =>
         x.kind === 'dept' ? (
-          <span className="text-muted">All</span>
+          x.d.department
         ) : (
-          <Link
-            to={`/candidates?department=${encodeURIComponent(x.r.department)}&level=${x.r.level}&trusted_status=Active`}
-            className="text-accent underline-offset-4 hover:underline"
-          >
-            {x.r.level}
-          </Link>
+          <span className="pl-4">
+            {linkLevels ? (
+              <Link
+                to={`/candidates?department=${encodeURIComponent(x.r.department)}&level=${x.r.level}&trusted_status=Active`}
+                className="text-accent underline-offset-4 hover:underline"
+              >
+                {x.r.level}
+              </Link>
+            ) : (
+              x.r.level
+            )}
+          </span>
         ),
+      className: 'whitespace-nowrap',
+      footer: 'Total',
     },
     {
       key: 'status',
@@ -48,17 +57,14 @@ function columns(plan: HiringPlan): Column<Row>[] {
       header: 'Target',
       render: (x) =>
         x.kind === 'row' ? (
-          <span className="whitespace-nowrap tabular">
-            {date(x.r.target_start_date)}
-            {x.r.overdue && <span className="text-high"> · {x.r.days_overdue}d late</span>}
-          </span>
+          <span className="whitespace-nowrap tabular">{date(x.r.target_start_date)}</span>
         ) : null,
     },
     { key: 'approved', header: 'Approved', align: 'right', render: (x) => num(x.kind === 'dept' ? x.d.approved : x.r.approved), footer: num(t.approved) },
     {
       key: 'filled',
       header: 'Filled',
-      hint: 'From the plan file. HR events have no seat ID to check it against.',
+      hint: PLAN_HINTS.filled,
       align: 'right',
       render: (x) => num(x.kind === 'dept' ? x.d.filled : x.r.filled),
       footer: num(t.filled),
@@ -67,38 +73,37 @@ function columns(plan: HiringPlan): Column<Row>[] {
     {
       key: 'overdue',
       header: 'Past target',
+      hint: PLAN_HINTS.overdue,
+      align: 'right',
+      render: (x) => num(x.kind === 'dept' ? x.c.overdue_open : x.r.overdue ? x.r.open : 0),
+      footer: num(total.overdue_open),
+    },
+    {
+      key: 'starting',
+      header: 'Starting soon',
+      hint: PLAN_HINTS.starting,
+      align: 'right',
+      render: (x) => num(x.kind === 'dept' ? x.c.starting : x.r.accepted_future_starts),
+      footer: num(total.starting),
+    },
+    {
+      key: 'interviewing',
+      header: 'Interviewing',
+      hint: PLAN_HINTS.interviewing,
+      align: 'right',
+      render: (x) => num(x.kind === 'dept' ? x.c.interviewing : x.r.active_candidates),
+      footer: num(total.interviewing),
+    },
+    {
+      key: 'per_seat',
+      header: 'Per open seat',
+      hint: PLAN_HINTS.perSeat,
       align: 'right',
       render: (x) => {
-        const n = x.kind === 'dept' ? x.d.overdue_open : x.r.overdue ? x.r.open : 0
-        return <span className={cx(n > 0 && 'text-high')}>{num(n)}</span>
+        const v = x.kind === 'dept' ? x.c.per_seat : x.r.open ? (x.r.accepted_future_starts + x.r.active_candidates) / x.r.open : null
+        return v == null ? dash : <span className={shortClass(v)}>{ratio(v)}</span>
       },
-      footer: num(t.overdue_open),
-    },
-    {
-      key: 'active',
-      header: 'Active',
-      hint: 'Candidates still in process for this department and level',
-      align: 'right',
-      render: (x) => (x.kind === 'row' ? <span className={cx(x.r.open > 0 && x.r.active_candidates === 0 && 'text-crit')}>{num(x.r.active_candidates)}</span> : null),
-    },
-    {
-      key: 'committed',
-      header: 'Committed',
-      hint: 'Active candidates plus accepted offers that start later',
-      align: 'right',
-      render: (x) => num(x.kind === 'dept' ? x.d.committed : x.r.committed),
-      footer: num(t.committed),
-    },
-    {
-      key: 'coverage',
-      header: 'Coverage',
-      hint: 'Committed candidates per open seat',
-      align: 'right',
-      render: (x) => {
-        const v = x.kind === 'dept' ? x.d.coverage_ratio : x.r.coverage_ratio
-        return v == null ? dash : <span className={cx(v < 1 && 'text-crit')}>{ratio(v)}</span>
-      },
-      footer: ratio(t.open ? t.committed / t.open : null),
+      footer: ratio(total.per_seat),
     },
     {
       key: 'budget',
@@ -128,22 +133,24 @@ export default function HiringPlanPage() {
     setParams(next, { replace: true })
   }
   const t = query.data?.totals
+  const linkLevels = useCanOpen('candidates')
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Hiring Plan"
-        meta={t && `${num(t.approved)} approved · ${num(t.filled)} filled · ${num(t.open)} open · ${num(t.overdue_open)} past target`}
+        meta={t && <Stats items={[[num(t.approved), 'approved'], [num(t.filled), 'filled'], [num(t.open), 'open'], [num(t.overdue_open), 'past target']]} />}
       />
       <QueryState query={query} rows={14}>
         {(plan) => {
           const budgetMasked = plan.rows.some((r) => r.masked.includes('annual_budget_usd'))
+          const { rows: deptCounts, total } = planByDepartment(plan)
           const rows: Row[] = plan.by_department
             .filter((d) => !department || d.department === department)
             .flatMap((d) => {
               const levels = plan.rows.filter((r) => r.department === d.department && (!status || r.status === status))
               if (status && levels.length === 0) return []
-              return [{ kind: 'dept' as const, d, budgetMasked }, ...levels.map((r) => ({ kind: 'row' as const, r }))]
+              return [{ kind: 'dept' as const, d, c: deptCounts.find((c) => c.department === d.department)!, budgetMasked }, ...levels.map((r) => ({ kind: 'row' as const, r }))]
             })
           return (
             <>
@@ -162,9 +169,44 @@ export default function HiringPlanPage() {
                   ]}
                 />
               </div>
+              <Panel className="space-y-3 px-4 py-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-3">
+                  <h2 className="text-[15px] font-medium">Seats by department</h2>
+                  <Legend items={[['bg-ink', 'Filled'], ['bg-rule-strong', 'Open'], ['bg-high', 'Open, past target']]} />
+                </div>
+                <div className="space-y-2">
+                  {plan.by_department.map((d) => {
+                    const c = deptCounts.find((x) => x.department === d.department)!
+                    const max = Math.max(...plan.by_department.map((x) => x.approved))
+                    const active = department === d.department
+                    return (
+                      <button
+                        key={d.department}
+                        type="button"
+                        onClick={() => set('department', active ? '' : d.department)}
+                        aria-pressed={active}
+                        className={cx('grid w-full grid-cols-[140px_minmax(0,1fr)_110px] items-center gap-3 px-1 py-0.5 text-left hover:bg-sunk', active && 'bg-accent-soft hover:bg-accent-soft')}
+                      >
+                        <span className="truncate">{d.department}</span>
+                        <StackedBar
+                          max={max}
+                          parts={[
+                            { value: d.filled, tone: 'bg-ink', label: 'filled' },
+                            { value: c.open - c.overdue_open, tone: 'bg-rule-strong', label: 'open' },
+                            { value: c.overdue_open, tone: 'bg-high', label: 'open, past target' },
+                          ]}
+                        />
+                        <span className="text-right text-[12px] text-muted tabular">
+                          <span className="text-ink">{num(d.filled)}</span> of {num(d.approved)} filled
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </Panel>
               <Panel>
                 <DataTable
-                  columns={columns(plan)}
+                  columns={columns(plan, total, linkLevels)}
                   rows={rows}
                   rowKey={(x) => (x.kind === 'dept' ? x.d.department : `${x.r.department}-${x.r.level}`)}
                   rowClassName={(x) => x.kind === 'dept' && 'bg-sunk font-medium'}

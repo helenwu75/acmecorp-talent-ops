@@ -1,5 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query'
-import { useMemo, useState, type ButtonHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { useMemo, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { sourceLabel } from '../format'
 import { buttonClass, cell, cx, th, type ButtonVariant } from './styles'
 import type { IssueStatus, PlanStatus, Severity, SourceRef, TrustedStatus } from '../types'
@@ -32,10 +32,43 @@ export function Panel({ children, className }: { children: ReactNode; className?
   return <div className={cx('border border-rule bg-panel', className)}>{children}</div>
 }
 
-export function Hint({ hint, children }: { hint: string; children: ReactNode }) {
+export function Hint({
+  hint,
+  children,
+  align = 'left',
+  focusable = true,
+}: {
+  hint: ReactNode
+  children: ReactNode
+  align?: 'left' | 'right'
+  focusable?: boolean
+}) {
   return (
-    <span title={hint} className="cursor-help underline decoration-control/60 decoration-dotted underline-offset-[3px]">
-      {children}
+    <span className="group/hint relative inline-flex">
+      <span tabIndex={focusable ? 0 : undefined} className="cursor-help underline decoration-control/60 decoration-dotted underline-offset-[3px] outline-none focus-visible:text-accent">
+        {children}
+      </span>
+      <span
+        role="tooltip"
+        className={cx(
+          'pointer-events-none invisible absolute top-full z-30 mt-1.5 w-max max-w-[280px] bg-button px-2.5 py-1.5 text-left text-[12px] leading-[1.4] font-normal tracking-normal whitespace-normal text-white opacity-0 transition-opacity duration-100 group-hover/hint:visible group-hover/hint:opacity-100 group-focus-within/hint:visible group-focus-within/hint:opacity-100',
+          align === 'right' ? 'right-0' : 'left-0',
+        )}
+      >
+        {hint}
+      </span>
+    </span>
+  )
+}
+
+export function Stats({ items }: { items: [ReactNode, ReactNode][] }) {
+  return (
+    <span className="flex flex-wrap gap-x-5 gap-y-1">
+      {items.map(([value, label], i) => (
+        <span key={i} className="whitespace-nowrap">
+          <span className="text-ink">{value}</span> {label}
+        </span>
+      ))}
     </span>
   )
 }
@@ -103,7 +136,7 @@ export function OutcomeLabel({ status }: { status: TrustedStatus }) {
 
 export function Restricted() {
   return (
-    <span className="inline-flex items-center gap-1 text-[12px] text-muted" title="Hidden for this role">
+    <span className="inline-flex items-center gap-1 text-[12px] text-muted">
       <svg aria-hidden viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.3">
         <rect x="2.5" y="5.5" width="7" height="5" />
         <path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" />
@@ -172,7 +205,7 @@ export function DataTable<T>({
             {columns.map((c) => {
               const right = c.align === 'right'
               const active = sort?.key === c.key
-              const label = c.hint ? <Hint hint={c.hint}>{c.header}</Hint> : c.header
+              const label = c.hint ? <Hint hint={c.hint} align={right ? 'right' : 'left'}>{c.header}</Hint> : c.header
               return (
                 <th
                   key={c.key}
@@ -260,6 +293,15 @@ export function Tabs<V extends string>({
 }
 
 const control = 'h-8 border border-control bg-panel px-2 text-[13px] text-ink hover:border-ink focus-visible:border-accent'
+
+export function TextInput({ label, className, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+  return (
+    <label className={cx('flex flex-col gap-1 text-[12px] text-muted', className)}>
+      {label}
+      <input {...rest} className={cx(control, 'min-w-40')} />
+    </label>
+  )
+}
 
 export function Select({ label, options, className, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { label: string; options: (string | [string, string])[] }) {
   return (

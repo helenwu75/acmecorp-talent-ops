@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
-import { DataTable, Empty, IssueStatusLabel, OutcomeLabel, PageHeader, Panel, QueryState, Restricted, Section, SeverityLabel, SourceChip, type Column } from '../components/ui'
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { Button, DataTable, Empty, ErrorNote, IssueStatusLabel, OutcomeLabel, PageHeader, Panel, QueryState, Restricted, Section, Select, SeverityLabel, SourceChip, type Column } from '../components/ui'
 import { cx } from '../components/styles'
-import { date, money, pct } from '../format'
+import { date, money, num, pct } from '../format'
 import type { CandidateDetail, HrEvent, IssueSummary, Letter, Offer } from '../types'
-import { useApi } from '../hooks'
+import { useApi, useCanOpen, useCanResolve, useMeta } from '../hooks'
+import { useCandidateEdit } from '../mutations'
 
 interface Term {
   term: string
@@ -63,16 +64,29 @@ function terms(offer: Offer, letter: Letter | null): Term[] {
 }
 
 const TERM_COLUMNS: Column<Term>[] = [
-  { key: 'term', header: 'Term', render: (t) => t.term, className: 'whitespace-nowrap text-muted' },
-  { key: 'offer', header: 'Offer log', render: (t) => <span className={cx(t.differs && 'text-crit')}>{t.offer}</span>, className: 'tabular' },
-  { key: 'letter', header: 'Letter', render: (t) => <span className={cx(t.differs && 'text-crit')}>{t.letter}</span>, className: 'tabular' },
+  {
+    key: 'term',
+    header: 'Term',
+    render: (t) => (
+      <>
+        <span className="text-muted">{t.term}</span>
+        {t.differs && <span className="ml-2 text-[12px] text-crit">Differs</span>}
+      </>
+    ),
+    className: 'whitespace-nowrap',
+  },
+  { key: 'offer', header: 'Offer log', render: (t) => t.offer, className: 'tabular' },
+  { key: 'letter', header: 'Letter', render: (t) => t.letter, className: 'tabular' },
 ]
 
-const ISSUE_COLUMNS: Column<IssueSummary>[] = [
+const issueColumns = (linked: boolean): Column<IssueSummary>[] => [
   {
     key: 'title',
     header: 'Issue',
-    render: (i) => (
+    render: (i) =>
+      !linked ? (
+        i.title
+      ) : (
       <Link to={`/reconciliation/${encodeURIComponent(i.id)}`} className="text-accent underline-offset-4 hover:underline">
         {i.title}
       </Link>
@@ -106,9 +120,45 @@ function Facts({ items }: { items: [string, ReactNode][] }) {
   )
 }
 
+function CandidateActions({ id, name, stage }: { id: string; name: string; stage: string }) {
+  const stages = useMeta().data?.stages ?? []
+  const { update, remove } = useCandidateEdit()
+  const navigate = useNavigate()
+  const [next, setNext] = useState(stage)
+  const result = update.data
+  const error = update.error ?? remove.error
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <Select label="Stage" value={next} onChange={(e) => setNext(e.target.value)} options={stages} />
+        <Button variant="primary" disabled={next === stage || update.isPending} onClick={() => update.mutate({ id, stage: next })}>
+          Change stage
+        </Button>
+        <Button
+          className="ml-auto"
+          disabled={remove.isPending}
+          onClick={() => {
+            if (window.confirm(`Remove ${name} from the pipeline?`)) remove.mutate(id, { onSuccess: () => navigate('/candidates') })
+          }}
+        >
+          Remove candidate
+        </Button>
+      </div>
+      {result && (
+        <p className="text-[13px] text-muted">
+          Saved. {num(result.added.length)} issues added, {num(result.cleared.length)} cleared.
+        </p>
+      )}
+      {error && <ErrorNote>{error.message}</ErrorNote>}
+    </div>
+  )
+}
+
 export default function CandidateDetailPage() {
   const { candidateId = '' } = useParams()
   const query = useApi<CandidateDetail>(`/candidates/${encodeURIComponent(candidateId)}`)
+  const canReview = useCanOpen('reconciliation')
+  const canEdit = useCanResolve()
   return (
     <div className="space-y-8">
       <Link to="/candidates" className="text-[13px] text-muted hover:text-ink">
@@ -122,10 +172,16 @@ export default function CandidateDetailPage() {
               <PageHeader
                 title={c.candidate_name}
                 meta={
-                  <>
-                    {c.role} · {c.department} {c.level}
-                    {c.location && ` · ${c.location}`} · {c.hiring_manager} · <span className="font-mono text-[12px]">{c.candidate_id}</span>
-                  </>
+                  <span className="flex flex-wrap gap-x-5 gap-y-1">
+                    <span className="text-ink">
+                      {c.role}, {c.department} {c.level}
+                      {c.location && `, ${c.location}`}
+                    </span>
+                    <span>
+                      Hiring manager <span className="text-ink">{c.hiring_manager}</span>
+                    </span>
+                    <span className="font-mono text-[12px]">{c.candidate_id}</span>
+                  </span>
                 }
                 actions={
                   <dl className="flex gap-8 text-[13px]">
@@ -143,10 +199,12 @@ export default function CandidateDetailPage() {
                 }
               />
 
+              {canEdit && <CandidateActions id={c.candidate_id} name={c.candidate_name} stage={c.current_stage} />}
+
               {d.issues.length > 0 && (
                 <Section title="Issues">
                   <Panel>
-                    <DataTable columns={ISSUE_COLUMNS} rows={d.issues} rowKey={(i) => i.id} />
+                    <DataTable columns={issueColumns(canReview)} rows={d.issues} rowKey={(i) => i.id} />
                   </Panel>
                 </Section>
               )}
@@ -156,7 +214,7 @@ export default function CandidateDetailPage() {
                   <Panel>
                     <ol>
                       {d.milestones.map((ms) => (
-                        <li key={ms.stage} title={`${ms.source.file} · row ${ms.source.row ?? ''}`} className="flex justify-between gap-3 border-b border-rule px-3 py-2">
+                        <li key={ms.stage} className="flex justify-between gap-3 border-b border-rule px-3 py-2">
                           <span className={cx(!ms.date && 'text-muted')}>{ms.stage}</span>
                           <span className={cx('tabular', !ms.date && 'text-muted')}>{date(ms.date)}</span>
                         </li>

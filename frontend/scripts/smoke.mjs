@@ -8,15 +8,21 @@ const screenshotRoot = path.join(frontendRoot, "smoke-shots");
 const baseUrl = process.env.BASE_URL ?? "http://localhost:5173";
 const roles = ["people_ops", "recruiting", "hiring_manager", "leadership"];
 const routes = [
-  { path: "/", name: "home" },
-  { path: "/reconciliation", name: "reconciliation" },
-  { path: "/candidates", name: "candidates" },
-  { path: "/candidates/C0002", name: "candidate-C0002" },
-  { path: "/hiring-plan", name: "hiring-plan" },
-  { path: "/people", name: "people" },
-  { path: "/reports", name: "reports" },
-  { path: "/sources", name: "sources" },
+  { path: "/", name: "home", page: "overview" },
+  { path: "/reconciliation", name: "reconciliation", page: "reconciliation" },
+  { path: "/candidates", name: "candidates", page: "candidates" },
+  { path: "/candidates/C0002", name: "candidate-C0002", page: "candidates" },
+  { path: "/hiring-plan", name: "hiring-plan", page: "hiring_plan" },
+  { path: "/people", name: "people", page: "people" },
+  { path: "/reports", name: "reports", page: "reports" },
+  { path: "/sources", name: "sources", page: "sources" },
 ];
+const rolePages = {
+  people_ops: ["overview", "reconciliation", "candidates", "hiring_plan", "people", "reports", "sources"],
+  recruiting: ["overview", "reconciliation", "candidates", "hiring_plan", "reports"],
+  hiring_manager: ["candidates", "hiring_plan"],
+  leadership: ["overview", "hiring_plan", "people", "reports"],
+};
 const viewportSizes = [
   { width: 1280, height: 800 },
   { width: 1440, height: 900 },
@@ -62,11 +68,15 @@ try {
     for (const baseRoute of routes) {
       const route =
         role === "hiring_manager" && baseRoute.path === "/candidates/C0002"
-          ? { path: "/candidates/C0007", name: "candidate-C0007" }
+          ? { path: "/candidates/C0007", name: "candidate-C0007", page: "candidates" }
           : baseRoute;
-      const screenshots = role === "people_ops" || role === "leadership";
+      const allowed = rolePages[role].includes(route.page);
+      const screenshots = allowed;
       const page = await browser.newPage({ viewport: viewportSizes[0] });
       const { body, errors } = await inspectPage(page, role, route);
+      if (!allowed && new URL(page.url()).pathname === route.path) {
+        errors.push("denied page did not redirect");
+      }
       if (screenshots) {
         await mkdir(screenshotRoot, { recursive: true });
         try {

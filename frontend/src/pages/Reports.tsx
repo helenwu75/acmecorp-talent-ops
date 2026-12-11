@@ -1,9 +1,9 @@
 import { Link } from 'react-router'
-import { DataTable, PageHeader, Panel, QueryState, Section, type Column } from '../components/ui'
-import { cx } from '../components/styles'
+import { DataTable, PageHeader, Panel, QueryState, Section, Stats, type Column } from '../components/ui'
+import { Bar } from '../components/charts'
 import { num } from '../format'
 import type { Reports } from '../types'
-import { useApi } from '../hooks'
+import { useApi, useCanOpen } from '../hooks'
 
 const FUNNEL_STEPS = [
   ['applied', 'Applied'],
@@ -21,14 +21,6 @@ type Aging = Reports['stage_aging'][number]
 type Health = Reports['data_health'][number]
 type SourceCheck = Reports['source_checks'][number]
 
-function Bar({ value, max, tone = 'bg-ink' }: { value: number; max: number; tone?: string }) {
-  return (
-    <div className="h-2 w-full bg-sunk" aria-hidden>
-      <div className={cx('h-full', tone)} style={{ width: `${max ? (value / max) * 100 : 0}%` }} />
-    </div>
-  )
-}
-
 const FUNNEL_COLUMNS: Column<Funnel>[] = [
   { key: 'department', header: 'Department', render: (f) => f.department, sortValue: (f) => f.department },
   ...FUNNEL_STEPS.map(
@@ -44,7 +36,7 @@ const FUNNEL_COLUMNS: Column<Funnel>[] = [
         l
       ),
       align: 'right',
-      render: (f) => <span className={cx(k === 'hired_trusted' && 'text-accent')}>{f[k]}</span>,
+      render: (f) => f[k],
       sortValue: (f) => f[k],
     }),
   ),
@@ -64,7 +56,7 @@ const AGING_COLUMNS: Column<Aging>[] = [
     key: 'median',
     header: 'Median days',
     align: 'right',
-    render: (s) => <span className={cx((s.median_days_in_stage ?? 0) >= 21 && 'text-crit')}>{s.median_days_in_stage ?? '—'}</span>,
+    render: (s) => s.median_days_in_stage ?? '—',
     sortValue: (s) => s.median_days_in_stage,
   },
   { key: 'over', header: '21+ days', align: 'right', render: (s) => s.over_21_days, sortValue: (s) => s.over_21_days },
@@ -72,25 +64,44 @@ const AGING_COLUMNS: Column<Aging>[] = [
 
 const SOURCE_COLUMNS: Column<SourceCheck>[] = [
   { key: 'check', header: 'Check', render: (c) => c.check },
-  { key: 'failing', header: 'Failing', align: 'right', render: (c) => <span className={cx(c.failing > 0 && 'text-crit')}>{c.failing}</span> },
+  { key: 'failing', header: 'Failing', align: 'right', render: (c) => c.failing },
   { key: 'total', header: 'Rows', align: 'right', render: (c) => c.total },
 ]
+
+function CheckLink({ h }: { h: Health }) {
+  const canOpen = useCanOpen('reconciliation')
+  if (!canOpen) return <>{h.label}</>
+  return (
+    <Link to={`/reconciliation?status=all&rule=${h.rule}`} className="text-accent underline-offset-4 hover:underline">
+      {h.label}
+    </Link>
+  )
+}
 
 const HEALTH_COLUMNS: Column<Health>[] = [
   {
     key: 'label',
     header: 'Check',
-    render: (h) => (
-      <Link to={`/reconciliation?status=all&rule=${h.rule}`} className="text-accent underline-offset-4 hover:underline">
-        {h.label}
-      </Link>
-    ),
+    render: (h) => <CheckLink h={h} />,
   },
   { key: 'total', header: 'Found', align: 'right', render: (h) => h.total, sortValue: (h) => h.total },
   { key: 'open', header: 'Open', align: 'right', render: (h) => h.open, sortValue: (h) => h.open },
   { key: 'resolved', header: 'Resolved', align: 'right', render: (h) => h.resolved, sortValue: (h) => h.resolved },
-  { key: 'bar', header: <span className="sr-only">Progress</span>, render: (h) => <Bar value={h.resolved} max={h.total} tone="bg-ok" />, className: 'w-40 align-middle' },
+  { key: 'bar', header: <span className="sr-only">Progress</span>, render: (h) => <Bar value={h.resolved} max={h.total} />, className: 'w-40 align-middle' },
 ]
+
+function Counts({ items }: { items: [string, number][] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-8 gap-y-1">
+      {items.map(([label, n]) => (
+        <div key={label} className="flex justify-between gap-3">
+          <dt className="text-ink-2">{label}</dt>
+          <dd className="tabular">{n}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
 
 export default function ReportsPage() {
   const query = useApi<Reports>('/reports')
@@ -100,8 +111,14 @@ export default function ReportsPage() {
       <PageHeader
         title="Reports"
         meta={
-          r &&
-          `Median days to offer: ${num(r.offers.median_time_to_offer_offer_log)} by offer log dates, ${num(r.offers.median_time_to_offer_pipeline)} by pipeline dates`
+          r && (
+            <Stats
+              items={[
+                [num(r.offers.median_time_to_offer_offer_log), 'median days to offer, offer log dates'],
+                [num(r.offers.median_time_to_offer_pipeline), 'median days to offer, pipeline dates'],
+              ]}
+            />
+          )
         }
       />
       <QueryState query={query} rows={14}>
@@ -117,8 +134,8 @@ export default function ReportsPage() {
                     <Panel className="space-y-2.5 px-4 py-4">
                       {FUNNEL_STEPS.map(([key, label]) => (
                         <div key={key} className="grid grid-cols-[120px_minmax(0,1fr)_48px] items-center gap-3">
-                          <span className={cx(key === 'hired_trusted' && 'text-accent')}>{label}</span>
-                          <Bar value={all[key]} max={all.applied} tone={key === 'hired_trusted' ? 'bg-accent' : key === 'hired_reported' ? 'bg-rule-strong' : 'bg-ink'} />
+                          <span>{label}</span>
+                          <Bar value={all[key]} max={all.applied} />
                           <span className="text-right tabular">{all[key]}</span>
                         </div>
                       ))}
@@ -135,8 +152,9 @@ export default function ReportsPage() {
                       </div>
                     ))}
                     {r.offers.decline_reasons.length > 0 && (
-                      <div className="border-t border-rule pt-2.5 text-ink-2">
-                        <span className="text-muted">Decline reasons</span> {r.offers.decline_reasons.map((d) => `${d.reason} ${d.count}`).join(' · ')}
+                      <div className="border-t border-rule pt-2.5">
+                        <div className="mb-1.5 text-[12px] text-muted">Decline reasons</div>
+                        <Counts items={r.offers.decline_reasons.map((d) => [d.reason, d.count])} />
                       </div>
                     )}
                   </Panel>
@@ -161,14 +179,18 @@ export default function ReportsPage() {
                       <div key={g.disposition} className="px-4 py-3">
                         <div className="flex items-baseline justify-between">
                           <span className="font-medium">{g.disposition}</span>
-                          <span className={cx('tabular', g.missing / Math.max(g.total, 1) > 0.5 ? 'text-crit' : 'text-muted')}>
+                          <span className="text-muted tabular">
                             {g.missing} of {g.total} missing
                           </span>
                         </div>
                         <div className="mt-2">
                           <Bar value={g.total - g.missing} max={g.total} />
                         </div>
-                        {g.by_reason.length > 0 && <p className="mt-2 text-ink-2">{g.by_reason.map((b) => `${b.reason} ${b.count}`).join(' · ')}</p>}
+                        {g.by_reason.length > 0 && (
+                          <div className="mt-2.5">
+                            <Counts items={g.by_reason.map((b) => [b.reason, b.count])} />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </Panel>

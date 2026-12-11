@@ -121,7 +121,7 @@ export default function OverviewPage() {
             <Section title="Hires">
               <Bridge b={o.hire_bridge} />
             </Section>
-            <div className="grid gap-8 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+            <div className="grid gap-8 min-[1400px]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
               <Section title="Open issues by check" aside={<Link to="/reconciliation" className={link}>Reconciliation →</Link>}>
                 <Panel>
                   <DataTable

@@ -8,12 +8,13 @@ The recruiting pipeline reports **52 hires**, but the offer log supports only **
 
 | Page | What it answers |
 |---|---|
-| Overview | What needs a decision today; reported vs supported hires; seats past target |
-| Reconciliation | Each cross-source disagreement, its evidence, structured resolution options, and a decision log |
-| Candidates | Every candidate, with pipeline stage next to the status the records support; full candidate record with offer log, signed letter, and HR events side by side |
+| Overview | Hire chain (pipeline hired → offer log accepted → found in HR), open issues per check, open seats by department |
+| Reconciliation | Each cross-source disagreement with source values side by side; pick the correct value, resolve a whole check at once, export CSV; decision log |
+| Candidates | Every candidate, pipeline stage next to offer-log outcome, CSV export; full candidate record with offer log, signed letter, and HR events side by side |
 | Hiring Plan | Approved seats vs committed candidates by department and level, with critical/at-risk drivers |
 | People | HR event explorer (hires, exits, transfers, promotions, leave) and net change by department |
 | Reports | Funnel, time in stage, offer outcomes, missing-reason rates, reconciliation progress |
+| Sources | Each source file with rows, SHA-256, and open issues; replace a CSV or letter and see which issues were added or cleared; restore originals |
 
 A **View as** switcher demonstrates server-side field masking for People Ops Admin, Recruiting Ops, Hiring Manager (scoped to one manager's candidates), and Leadership. It is a demo control, not authentication.
 
@@ -69,9 +70,18 @@ docker build -t talentops . && docker run -p 8000:8000 talentops
 ## Tests
 
 ```bash
-cd backend && uv run pytest -q          # rule counts, metrics, resolutions, masking, plan totals
-cd frontend && npx tsc -b && npx oxlint
+cd backend && uv run pytest -q          # rule counts, all 8 letters, uploads, bulk resolve, export masking
+cd frontend && npx tsc -b && npx oxlint && npm run check:copy && npm run check:contrast && npm run build
+cd frontend && npm run smoke            # every page x every role; needs backend :8000 and npm run dev
 ```
+
+## Live re-ingestion demo
+
+On **Sources**, replace `offer_log.csv` with `docs/demo/offer_log_C1055_accepted.csv` (C1055 changed from Declined to Accepted). The C1055 outcome conflict clears, one new accepted-not-in-HR issue appears, and Overview moves from 43 to 44 accepted. **Restore originals** resets files and decisions.
+
+## Design
+
+See `docs/DESIGN.md` (Cognition tokens and type), `docs/AI_TELLS.md` (copy and layout rules), and `docs/BUILD_PLAN_V2.md` (gates).
 
 ## Out of scope
 

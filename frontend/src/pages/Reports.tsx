@@ -34,7 +34,15 @@ const FUNNEL_COLUMNS: Column<Funnel>[] = [
   ...FUNNEL_STEPS.map(
     ([k, l]): Column<Funnel> => ({
       key: k,
-      header: l,
+      header: k.startsWith('hired_') ? (
+        <span className="inline-block text-right whitespace-normal">
+          Hired,
+          <br />
+          {k === 'hired_reported' ? 'pipeline' : 'offer log'}
+        </span>
+      ) : (
+        l
+      ),
       align: 'right',
       render: (f) => <span className={cx(k === 'hired_trusted' && 'text-accent')}>{f[k]}</span>,
       sortValue: (f) => f[k],

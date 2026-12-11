@@ -23,6 +23,17 @@ PIPELINE_FILE = "recruiting_pipeline.csv"
 OFFER_FILE = "offer_log.csv"
 PEOPLE_FILE = "people_events.csv"
 PLAN_FILE = "headcount_plan.csv"
+PIPELINE_STAGES = [
+    "Applied",
+    "Phone Screen",
+    "Technical/Assessment",
+    "Hiring Manager Interview",
+    "Final Round",
+    "Offer Extended",
+    "Offer Accepted",
+    "Rejected",
+    "Withdrew",
+]
 
 
 def _index(rows: list[dict[str, Any]], key: str) -> dict[str, dict[str, Any]]:
@@ -1037,6 +1048,11 @@ def meta(data: SourceData, as_of_date: date) -> dict[str, Any]:
     managers = sorted(
         {row["hiring_manager"] for row in pipeline if row["hiring_manager"]}
     )
+    candidate_sources = sorted({row["source"] for row in pipeline if row["source"]})
+    plan_levels_by_department: dict[str, set[str]] = defaultdict(set)
+    for row in plans:
+        if row["department"] and row["level"]:
+            plan_levels_by_department[row["department"]].add(row["level"])
     return {
         "product": "Cognition Talent Ops",
         "as_of_date": as_of_date.isoformat(),
@@ -1048,6 +1064,12 @@ def meta(data: SourceData, as_of_date: date) -> dict[str, Any]:
             for role in ROLE_DETAILS
         ],
         "managers": managers,
+        "candidate_sources": candidate_sources,
+        "plan_levels": {
+            department: sorted(levels)
+            for department, levels in sorted(plan_levels_by_department.items())
+        },
+        "stages": PIPELINE_STAGES,
         "departments": sorted(
             {
                 row["department"]

@@ -124,6 +124,21 @@ class ResolutionStore:
                 (file, json.dumps(sha256), role, at, file, sha256),
             )
 
+    def candidate_action(
+        self,
+        candidate_id: str,
+        action: str,
+        value: str,
+        role: str,
+    ) -> None:
+        at = datetime.now(UTC).isoformat()
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO audit_events(issue_id, action, value, note, role, at, file) "
+                "VALUES(?, ?, ?, NULL, ?, ?, 'recruiting_pipeline.csv')",
+                (candidate_id, action, json.dumps(value), role, at),
+            )
+
     def reset(self) -> None:
         with self._connect() as connection:
             connection.execute("DELETE FROM resolutions")

@@ -14,11 +14,12 @@ from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from talentops.access import (
     issue_allowed,
     mask_issue,
+    require_page,
     require_resolver,
     viewer_from_request,
 )
@@ -31,6 +32,7 @@ from talentops.sources import (
 )
 from talentops.store import ResolutionStore, default_db_path, default_upload_dir
 from talentops.views import (
+    PIPELINE_STAGES,
     candidate_detail,
     candidate_export_rows,
     candidates,
@@ -83,6 +85,15 @@ CANDIDATE_CSV_FIELDS = (
     "equity_grant_usd",
     "signing_bonus_usd",
 )
+STAGE_DATE_FIELDS = {
+    "Phone Screen": "phone_screen_date",
+    "Technical/Assessment": "assessment_date",
+    "Hiring Manager Interview": "hm_interview_date",
+    "Final Round": "final_round_date",
+    "Offer Extended": "offer_extended_date",
+    "Offer Accepted": "offer_close_date",
+}
+
 
 class ResolveBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -105,6 +116,57 @@ class ResetBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     restore_sources: bool = True
+
+
+class CandidateCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_name: str
+    role: str
+    department: str
+    level: str
+    hiring_manager: str
+    source: str
+    applied_date: date | None = None
+
+    @field_validator(
+        "candidate_name",
+        "role",
+        "department",
+        "level",
+        "hiring_manager",
+        "source",
+    )
+    @classmethod
+    def non_empty_string(cls, value: str) -> str:
+        result = value.strip()
+        if not result:
+            raise ValueError("Field must not be empty.")
+        return result
+
+
+class CandidateUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stage: str
+    rejection_reason: str | None = None
+
+    @field_validator("stage")
+    @classmethod
+    def known_stage(cls, value: str) -> str:
+        if value not in PIPELINE_STAGES:
+            raise ValueError("Invalid stage.")
+        return value
+
+    @field_validator("rejection_reason")
+    @classmethod
+    def strip_rejection_reason(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
+
+
+class SourceValidationError(Exception):
+    def __init__(self, errors: list[dict[str, Any]]):
+        self.errors = errors[:50]
 
 
 class Runtime:
@@ -207,6 +269,71 @@ def _select_option(
     runtime.refresh()
 
 
+def _apply_source(runtime: Runtime, source_name: str, content: bytes) -> dict[str, Any]:
+    if source_name not in runtime.data.file_paths:
+        raise HTTPException(status_code=404, detail="Source file not found.")
+    errors = validate_source_upload(source_name, content, runtime.data.root)
+    if errors:
+        raise SourceValidationError(errors)
+    previous_open = {
+        issue["id"] for issue in runtime.issues if issue["status"] == "open"
+    }
+    destination = runtime.upload_dir / source_name
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if not destination.resolve().is_relative_to(runtime.upload_dir.resolve()):
+        raise HTTPException(status_code=404, detail="Source file not found.")
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=destination.parent,
+            prefix=f".{destination.name}.",
+            delete=False,
+        ) as temporary:
+            temporary.write(content)
+            temporary_path = Path(temporary.name)
+        os.replace(temporary_path, destination)
+    finally:
+        if temporary_path and temporary_path.exists():
+            temporary_path.unlink()
+    runtime.reload_sources()
+    open_issues = [
+        issue for issue in runtime.issues if issue["status"] == "open"
+    ]
+    current_open = {issue["id"] for issue in open_issues}
+    return {
+        "added": sorted(current_open - previous_open),
+        "cleared": sorted(previous_open - current_open),
+        "open_total": len(open_issues),
+        "open_by_severity": {
+            severity: sum(issue["severity"] == severity for issue in open_issues)
+            for severity in ("critical", "high", "medium", "low")
+        },
+    }
+
+
+def _read_pipeline_csv(runtime: Runtime) -> tuple[list[str], list[dict[str, str]]]:
+    path = runtime.data.file_paths["recruiting_pipeline.csv"]
+    with path.open(encoding="utf-8", newline="") as source:
+        reader = csv.DictReader(source)
+        fieldnames = list(reader.fieldnames or [])
+        rows = [dict(row) for row in reader]
+    return fieldnames, rows
+
+
+def _pipeline_csv_bytes(
+    fieldnames: list[str], rows: list[dict[str, str]]
+) -> bytes:
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(
+        output,
+        fieldnames=fieldnames,
+        lineterminator="\n",
+    )
+    writer.writeheader()
+    writer.writerows(rows)
+    return output.getvalue().encode("utf-8")
+
+
 def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -236,6 +363,13 @@ def create_app() -> FastAPI:
         message = error.errors()[0].get("msg", "Invalid request.")
         return JSONResponse(status_code=422, content={"detail": message})
 
+    @app.exception_handler(SourceValidationError)
+    async def source_validation_error(_: Request, error: SourceValidationError):
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "Validation failed", "errors": error.errors},
+        )
+
     @app.get("/api/meta")
     def get_meta(request: Request):
         runtime = _runtime(request)
@@ -244,13 +378,15 @@ def create_app() -> FastAPI:
     @app.get("/api/sources")
     def get_sources(request: Request):
         runtime = _runtime(request)
-        _viewer(request, runtime)
+        viewer = _viewer(request, runtime)
+        require_page(viewer, "sources")
         return source_files(runtime.data, runtime.issues)
 
     @app.get("/api/sources/{source_name:path}")
     def download_source(source_name: str, request: Request):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "sources")
         require_resolver(viewer)
         path = runtime.data.file_paths.get(source_name)
         if path is None:
@@ -265,58 +401,25 @@ def create_app() -> FastAPI:
     ):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "sources")
         require_resolver(viewer)
-        if source_name not in runtime.data.file_paths:
-            raise HTTPException(status_code=404, detail="Source file not found.")
         content = await file.read(MAX_UPLOAD_BYTES + 1)
         if len(content) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail="File exceeds 5 MB.")
-        errors = validate_source_upload(source_name, content, runtime.data.root)
-        if errors:
-            return JSONResponse(
-                status_code=422,
-                content={"detail": "Validation failed", "errors": errors[:50]},
-            )
-
-        previous_open = {
-            issue["id"] for issue in runtime.issues if issue["status"] == "open"
-        }
-        destination = runtime.upload_dir / source_name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if not destination.resolve().is_relative_to(runtime.upload_dir.resolve()):
-            raise HTTPException(status_code=404, detail="Source file not found.")
-        with tempfile.NamedTemporaryFile(
-            dir=destination.parent,
-            prefix=f".{destination.name}.",
-            delete=False,
-        ) as temporary:
-            temporary.write(content)
-            temporary_path = Path(temporary.name)
-        os.replace(temporary_path, destination)
-        runtime.reload_sources()
+        changes = _apply_source(runtime, source_name, content)
         sha256 = hashlib.sha256(content).hexdigest()
         runtime.store.source_uploaded(source_name, sha256, viewer.role)
-        open_issues = [
-            issue for issue in runtime.issues if issue["status"] == "open"
-        ]
-        open_by_severity = {
-            severity: sum(issue["severity"] == severity for issue in open_issues)
-            for severity in ("critical", "high", "medium", "low")
-        }
-        current_open = {issue["id"] for issue in open_issues}
         return {
             "file": source_name,
             "origin": "uploaded",
-            "added": sorted(current_open - previous_open),
-            "cleared": sorted(previous_open - current_open),
-            "open_total": len(open_issues),
-            "open_by_severity": open_by_severity,
+            **changes,
         }
 
     @app.get("/api/overview")
     def get_overview(request: Request):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "overview")
         return overview(
             runtime.data,
             runtime.as_of_date,
@@ -335,9 +438,10 @@ def create_app() -> FastAPI:
         department: str | None = None,
         owner: str | None = None,
         q: str | None = None,
-    ):
+        ):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "reconciliation")
         return issue_list(
             runtime.issues,
             viewer,
@@ -365,6 +469,7 @@ def create_app() -> FastAPI:
     ):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "reconciliation")
         filters = {
             "status": status,
             "severity": severity,
@@ -404,6 +509,7 @@ def create_app() -> FastAPI:
     def get_issue(issue_id: str, request: Request):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "reconciliation")
         issue = _find_issue(runtime, issue_id)
         if not issue_allowed(viewer, issue):
             raise HTTPException(status_code=404, detail="Issue not found.")
@@ -413,6 +519,7 @@ def create_app() -> FastAPI:
     def resolve_issue(issue_id: str, body: ResolveBody, request: Request):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "reconciliation")
         require_resolver(viewer)
         issue = _find_issue(runtime, issue_id)
         action = body.action
@@ -450,6 +557,7 @@ def create_app() -> FastAPI:
     def bulk_resolve(body: BulkResolveBody, request: Request):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "reconciliation")
         require_resolver(viewer)
         issues = [
             issue
@@ -479,6 +587,7 @@ def create_app() -> FastAPI:
     def reopen_issue(issue_id: str, request: Request):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "reconciliation")
         require_resolver(viewer)
         _find_issue(runtime, issue_id)
         runtime.store.reopen(issue_id, viewer.role)
@@ -492,6 +601,7 @@ def create_app() -> FastAPI:
     ):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "reconciliation")
         permitted_ids = {
             issue["id"]
             for issue in runtime.issues
@@ -505,6 +615,11 @@ def create_app() -> FastAPI:
                 event["action"] == "source_uploaded"
                 and viewer.role in {"people_ops", "recruiting"}
             )
+            or (
+                event["action"]
+                in {"candidate_added", "candidate_updated", "candidate_removed"}
+                and viewer.role in {"people_ops", "recruiting"}
+            )
         ]
         return events[:limit]
 
@@ -512,6 +627,7 @@ def create_app() -> FastAPI:
     def reset(request: Request, body: ResetBody | None = None):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "sources")
         if viewer.role != "people_ops":
             raise HTTPException(status_code=403, detail="People Ops Admin access required.")
         runtime.store.reset()
@@ -540,6 +656,7 @@ def create_app() -> FastAPI:
     ):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "candidates")
         rows = candidate_export_rows(
             runtime.data,
             runtime.issues,
@@ -574,6 +691,7 @@ def create_app() -> FastAPI:
     ):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "candidates")
         return candidates(
             runtime.data,
             runtime.issues,
@@ -592,10 +710,159 @@ def create_app() -> FastAPI:
             },
         )
 
+    @app.post("/api/candidates")
+    def add_candidate(body: CandidateCreateBody, request: Request):
+        runtime = _runtime(request)
+        viewer = _viewer(request, runtime)
+        require_page(viewer, "candidates")
+        require_resolver(viewer)
+
+        plan = runtime.data.tables["headcount_plan.csv"]
+        departments = {row["department"] for row in plan}
+        if body.department not in departments:
+            raise HTTPException(status_code=422, detail="Invalid department.")
+        levels = {
+            row["level"] for row in plan if row["department"] == body.department
+        }
+        if body.level not in levels:
+            raise HTTPException(
+                status_code=422,
+                detail="Invalid level for department.",
+            )
+        sources = {
+            row["source"]
+            for row in runtime.data.tables["recruiting_pipeline.csv"]
+            if row["source"]
+        }
+        if body.source not in sources:
+            raise HTTPException(status_code=422, detail="Invalid source.")
+
+        applied_date = body.applied_date or runtime.as_of_date
+        if applied_date > runtime.as_of_date:
+            raise HTTPException(
+                status_code=422,
+                detail="applied_date cannot be after AS_OF_DATE.",
+            )
+        fieldnames, rows = _read_pipeline_csv(runtime)
+        numeric_ids = [
+            int(row["candidate_id"][1:])
+            for row in rows
+            if row["candidate_id"].startswith("C")
+            and row["candidate_id"][1:].isdigit()
+        ]
+        candidate_id = f"C{max(numeric_ids, default=0) + 1:04d}"
+        duration = str((runtime.as_of_date - applied_date).days)
+        new_row = dict.fromkeys(fieldnames, "")
+        new_row.update(
+            {
+                "candidate_id": candidate_id,
+                "candidate_name": body.candidate_name,
+                "role": body.role,
+                "department": body.department,
+                "level": body.level,
+                "hiring_manager": body.hiring_manager,
+                "source": body.source,
+                "applied_date": applied_date.isoformat(),
+                "current_stage": "Applied",
+                "days_in_current_stage": duration,
+                "total_days_in_process": duration,
+                "disposition": "Active",
+            }
+        )
+        rows.append(new_row)
+        changes = _apply_source(
+            runtime,
+            "recruiting_pipeline.csv",
+            _pipeline_csv_bytes(fieldnames, rows),
+        )
+        runtime.store.candidate_action(
+            candidate_id,
+            "candidate_added",
+            body.candidate_name,
+            viewer.role,
+        )
+        return {"candidate_id": candidate_id, **changes}
+
+    @app.patch("/api/candidates/{candidate_id}")
+    def update_candidate(
+        candidate_id: str,
+        body: CandidateUpdateBody,
+        request: Request,
+    ):
+        runtime = _runtime(request)
+        viewer = _viewer(request, runtime)
+        require_page(viewer, "candidates")
+        require_resolver(viewer)
+        fieldnames, rows = _read_pipeline_csv(runtime)
+        candidate = next(
+            (row for row in rows if row["candidate_id"] == candidate_id),
+            None,
+        )
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="Candidate not found.")
+
+        disposition = {
+            "Offer Accepted": "Hired",
+            "Rejected": "Rejected",
+            "Withdrew": "Withdrew",
+        }.get(body.stage, "Active")
+        candidate["current_stage"] = body.stage
+        candidate["disposition"] = disposition
+        candidate["days_in_current_stage"] = "0"
+        date_field = STAGE_DATE_FIELDS.get(body.stage)
+        if date_field and not candidate[date_field]:
+            candidate[date_field] = runtime.as_of_date.isoformat()
+        if body.stage in {"Rejected", "Withdrew"} and body.rejection_reason is not None:
+            candidate["rejection_reason"] = body.rejection_reason
+        else:
+            candidate["rejection_reason"] = ""
+
+        changes = _apply_source(
+            runtime,
+            "recruiting_pipeline.csv",
+            _pipeline_csv_bytes(fieldnames, rows),
+        )
+        runtime.store.candidate_action(
+            candidate_id,
+            "candidate_updated",
+            body.stage,
+            viewer.role,
+        )
+        return {"candidate_id": candidate_id, **changes}
+
+    @app.delete("/api/candidates/{candidate_id}")
+    def remove_candidate(candidate_id: str, request: Request):
+        runtime = _runtime(request)
+        viewer = _viewer(request, runtime)
+        require_page(viewer, "candidates")
+        require_resolver(viewer)
+        fieldnames, rows = _read_pipeline_csv(runtime)
+        candidate = next(
+            (row for row in rows if row["candidate_id"] == candidate_id),
+            None,
+        )
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="Candidate not found.")
+        candidate_name = candidate["candidate_name"]
+        rows.remove(candidate)
+        changes = _apply_source(
+            runtime,
+            "recruiting_pipeline.csv",
+            _pipeline_csv_bytes(fieldnames, rows),
+        )
+        runtime.store.candidate_action(
+            candidate_id,
+            "candidate_removed",
+            candidate_name,
+            viewer.role,
+        )
+        return {"candidate_id": candidate_id, **changes}
+
     @app.get("/api/candidates/{candidate_id}")
     def get_candidate(candidate_id: str, request: Request):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "candidates")
         result = candidate_detail(
             runtime.data,
             candidate_id,
@@ -612,6 +879,7 @@ def create_app() -> FastAPI:
     def get_hiring_plan(request: Request):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "hiring_plan")
         statuses = _trusted_statuses(runtime)
         return hiring_plan(runtime.data, runtime.as_of_date, statuses, viewer)
 
@@ -627,6 +895,7 @@ def create_app() -> FastAPI:
     ):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "people")
         return people(
             runtime.data,
             viewer,
@@ -644,6 +913,7 @@ def create_app() -> FastAPI:
     def get_reports(request: Request):
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
+        require_page(viewer, "reports")
         return reports(
             runtime.data,
             runtime.as_of_date,

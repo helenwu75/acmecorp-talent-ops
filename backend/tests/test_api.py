@@ -163,6 +163,117 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         yield test_client
 
 
+ROLE_PAGES = {
+    "people_ops": {
+        "overview",
+        "reconciliation",
+        "candidates",
+        "hiring_plan",
+        "people",
+        "reports",
+        "sources",
+    },
+    "recruiting": {
+        "overview",
+        "reconciliation",
+        "candidates",
+        "hiring_plan",
+        "reports",
+    },
+    "hiring_manager": {"candidates", "hiring_plan"},
+    "leadership": {"overview", "hiring_plan", "people", "reports"},
+}
+PAGE_ENDPOINTS = [
+    ("overview", "/api/overview"),
+    ("reconciliation", "/api/issues"),
+    ("candidates", "/api/candidates"),
+    ("hiring_plan", "/api/hiring-plan"),
+    ("people", "/api/people"),
+    ("reports", "/api/reports"),
+    ("sources", "/api/sources"),
+]
+
+
+@pytest.mark.parametrize("role", ROLE_PAGES)
+@pytest.mark.parametrize(("page", "path"), PAGE_ENDPOINTS)
+def test_role_page_access_matrix(
+    client: TestClient,
+    role: str,
+    page: str,
+    path: str,
+):
+    headers = {"X-View-As": role}
+    if role == "hiring_manager":
+        headers["X-Manager"] = "Alex Rivera"
+    response = client.get(path, headers=headers)
+    expected_status = 200 if page in ROLE_PAGES[role] else 403
+    assert response.status_code == expected_status
+    if expected_status == 403:
+        assert response.json()["detail"] == "This role cannot open this page."
+
+
+@pytest.mark.parametrize("role", ROLE_PAGES)
+def test_meta_is_open_for_every_role(client: TestClient, role: str):
+    assert client.get(
+        "/api/meta", headers={"X-View-As": role}
+    ).status_code == 200
+
+
+@pytest.mark.parametrize("role", ["recruiting", "hiring_manager", "leadership"])
+def test_source_reset_is_denied_without_sources_page(
+    client: TestClient,
+    role: str,
+):
+    headers = {"X-View-As": role}
+    if role == "hiring_manager":
+        headers["X-Manager"] = "Alex Rivera"
+    response = client.post(
+        "/api/admin/reset",
+        headers=headers,
+        json={"restore_sources": True},
+    )
+    assert response.status_code == 403
+    assert response.json()["detail"] == "This role cannot open this page."
+
+
+@pytest.mark.parametrize("role", ROLE_PAGES)
+def test_reconciliation_routes_share_page_access(
+    client: TestClient,
+    role: str,
+):
+    headers = {"X-View-As": role}
+    if role == "hiring_manager":
+        headers["X-Manager"] = "Alex Rivera"
+    option_id = "pipeline"
+    responses = [
+        client.get("/api/issues", headers=headers),
+        client.get("/api/issues.csv", headers=headers),
+        client.get(
+            "/api/issues/OFFER_STATUS_CONFLICT:C1055",
+            headers=headers,
+        ),
+        client.post(
+            "/api/issues/OFFER_STATUS_CONFLICT:C1055/resolve",
+            headers=headers,
+            json={"action": "select_option", "option_id": option_id},
+        ),
+        client.post(
+            "/api/issues/bulk-resolve",
+            headers=headers,
+            json={"rule": "OFFER_DATE_MISMATCH", "option_id": "pipeline"},
+        ),
+        client.post(
+            "/api/issues/OFFER_STATUS_CONFLICT:C1055/reopen",
+            headers=headers,
+        ),
+        client.get("/api/audit", headers=headers),
+    ]
+    expected_status = 200 if "reconciliation" in ROLE_PAGES[role] else 403
+    assert [response.status_code for response in responses] == [
+        expected_status
+    ] * len(responses)
+
+
 def test_reconciliation_rule_counts_and_letter_terms(client: TestClient):
     result = client.get("/api/issues").json()
     counts = result["counts"]["by_rule"]
@@ -323,12 +434,7 @@ def test_hiring_manager_plan_uses_global_metrics_and_scoped_departments(
         "coverage_ratio"
     ]
 
-    overview = client.get("/api/overview", headers=headers).json()
-    assert all(
-        row["department"] in expected_departments for row in overview["plan_risks"]
-    )
-    assert overview["kpis"]["open_seats"] == manager_plan["totals"]["open"]
-    assert overview["kpis"]["overdue_seats"] == manager_plan["totals"]["overdue_open"]
+    assert client.get("/api/overview", headers=headers).status_code == 403
 
 
 def test_role_scope_and_masking(client: TestClient):
@@ -341,36 +447,52 @@ def test_role_scope_and_masking(client: TestClient):
     ).json()
     assert manager_candidates
     assert {row["hiring_manager"] for row in manager_candidates} == {"Jordan Kim"}
-    assert client.get(
-        "/api/issues",
-        headers=manager_headers,
-        params={"category": "Offer terms"},
-    ).json()["issues"] == []
+    assert client.get("/api/issues", headers=manager_headers).status_code == 403
+    candidate_with_issues = next(
+        row for row in manager_candidates if row["open_issue_count"] > 0
+    )
     manager_detail = client.get(
-        "/api/candidates/C0001", headers=manager_headers
+        f"/api/candidates/{candidate_with_issues['candidate_id']}",
+        headers=manager_headers,
     ).json()
+    assert manager_detail["issues"]
+    assert all(
+        issue["candidate_id"] == candidate_with_issues["candidate_id"]
+        for issue in manager_detail["issues"]
+    )
+    assert not any(
+        issue["rule"] in {"LETTER_TERM_MISMATCH", "BONUS_TERMS_CONFLICT"}
+        for issue in manager_detail["issues"]
+    )
     manager_offer = manager_detail["offer"]
-    assert manager_offer["base_salary"] is None
-    assert "base_salary" in manager_offer["masked"]
-    assert manager_offer["bonus_target_pct"] is None
+    if manager_offer:
+        assert manager_offer["base_salary"] is None
+        assert "base_salary" in manager_offer["masked"]
+        assert manager_offer["bonus_target_pct"] is None
 
-    leadership = client.get(
-        "/api/candidates/C0001",
-        headers={"X-View-As": "leadership"},
+    leadership_headers = {"X-View-As": "leadership"}
+    assert client.get(
+        "/api/candidates/C0001", headers=leadership_headers
+    ).status_code == 403
+    leadership_overview = client.get(
+        "/api/overview", headers=leadership_headers
     ).json()
-    assert leadership["offer"]["base_salary"] is None
+    masked_terms = [
+        issue
+        for issue in leadership_overview["top_issues"]
+        if issue["rule"] in {"LETTER_TERM_MISMATCH", "BONUS_TERMS_CONFLICT"}
+    ]
+    assert masked_terms
+    assert all(issue["title"] == "Offer terms require review" for issue in masked_terms)
 
     recruiting = client.get(
         "/api/candidates/C0001",
         headers={"X-View-As": "recruiting"},
     ).json()
     assert recruiting["offer"]["base_salary"] == 135000
-    people_events = client.get(
+    assert client.get(
         "/api/people", headers={"X-View-As": "recruiting"}
-    ).json()["events"]
-    assert people_events
-    assert all(event["base_salary_usd"] is None for event in people_events)
-    assert all("base_salary_usd" in event["masked"] for event in people_events)
+    ).status_code == 403
     people_ops_events = client.get("/api/people").json()["events"]
     assert any(event["base_salary_usd"] is not None for event in people_ops_events)
     assert all(event["masked"] == [] for event in people_ops_events)
@@ -381,6 +503,60 @@ def test_meta_and_reports_are_available(client: TestClient):
     assert meta["product"] == "Cognition Talent Ops"
     assert meta["as_of_date"] == "2025-05-31"
     assert len(meta["sources"]) == 12
+    with (REPO_ROOT / "data" / "recruiting_pipeline.csv").open(
+        encoding="utf-8", newline=""
+    ) as source:
+        candidate_sources = sorted(
+            {row["source"] for row in csv.DictReader(source) if row["source"]}
+        )
+    with (REPO_ROOT / "data" / "headcount_plan.csv").open(
+        encoding="utf-8", newline=""
+    ) as source:
+        plan_levels: dict[str, set[str]] = {}
+        for row in csv.DictReader(source):
+            plan_levels.setdefault(row["department"], set()).add(row["level"])
+    assert (
+        meta["candidate_sources"],
+        meta["plan_levels"],
+        meta["stages"],
+    ) == (
+        candidate_sources,
+        {
+            department: sorted(levels)
+            for department, levels in sorted(plan_levels.items())
+        },
+        [
+            "Applied",
+            "Phone Screen",
+            "Technical/Assessment",
+            "Hiring Manager Interview",
+            "Final Round",
+            "Offer Extended",
+            "Offer Accepted",
+            "Rejected",
+            "Withdrew",
+        ],
+    )
+    assert {role["id"]: role["pages"] for role in meta["roles"]} == {
+        "people_ops": [
+            "overview",
+            "reconciliation",
+            "candidates",
+            "hiring_plan",
+            "people",
+            "reports",
+            "sources",
+        ],
+        "recruiting": [
+            "overview",
+            "reconciliation",
+            "candidates",
+            "hiring_plan",
+            "reports",
+        ],
+        "hiring_manager": ["candidates", "hiring_plan"],
+        "leadership": ["overview", "hiring_plan", "people", "reports"],
+    }
     reports = client.get("/api/reports").json()
     assert reports["hires"]["reported"] == 52
     assert reports["hires"]["trusted"] == 43
@@ -409,16 +585,11 @@ def test_overview_hire_bridge_and_rule_checks_are_scoped(client: TestClient):
     )
 
     leadership_headers = {"X-View-As": "leadership"}
-    leadership_counts = client.get(
-        "/api/issues", headers=leadership_headers
-    ).json()["counts"]["by_rule"]
+    assert client.get("/api/issues", headers=leadership_headers).status_code == 403
     leadership_checks = client.get(
         "/api/overview", headers=leadership_headers
     ).json()["checks"]
-    assert all(
-        check["total"] == leadership_counts[check["rule"]]
-        for check in leadership_checks
-    )
+    assert [check["rule"] for check in leadership_checks] == list(RULES)
 
 
 def test_default_upload_dir_is_next_to_database(
@@ -553,7 +724,7 @@ def test_sources_list_download_permissions_and_offer_upload(client: TestClient):
     assert offer["uploaded_at"] is None
     assert client.get(
         "/api/sources", headers={"X-View-As": "leadership"}
-    ).status_code == 200
+    ).status_code == 403
 
     source_path = REPO_ROOT / "data" / "offer_log.csv"
     source_bytes = source_path.read_bytes()
@@ -608,7 +779,7 @@ def test_sources_list_download_permissions_and_offer_upload(client: TestClient):
     assert client.get(
         "/api/sources/offer_log.csv",
         headers={"X-View-As": "recruiting"},
-    ).status_code == 200
+    ).status_code == 403
 
 
 def test_letter_upload_and_invalid_csv_are_atomic(client: TestClient):
@@ -731,7 +902,12 @@ def test_bulk_resolve_and_csv_exports(client: TestClient):
         "/api/candidates.csv",
         headers={"X-View-As": "leadership"},
     )
-    leadership_rows = list(csv.DictReader(io.StringIO(leadership_csv.text)))
+    assert leadership_csv.status_code == 403
+    manager_csv = client.get(
+        "/api/candidates.csv",
+        headers={"X-View-As": "hiring_manager", "X-Manager": "Alex Rivera"},
+    )
+    manager_rows = list(csv.DictReader(io.StringIO(manager_csv.text)))
     compensation_columns = (
         "base_salary",
         "bonus_target_pct",
@@ -742,9 +918,249 @@ def test_bulk_resolve_and_csv_exports(client: TestClient):
         "equity_grant_usd",
         "signing_bonus_usd",
     )
-    assert leadership_rows
+    assert manager_rows
     assert all(
         row[column] == ""
-        for row in leadership_rows
+        for row in manager_rows
         for column in compensation_columns
     )
+
+
+def test_candidate_create_uses_validated_overlay_and_audit(client: TestClient):
+    payload = {
+        "candidate_name": "New Hire Candidate",
+        "role": "Data Analyst",
+        "department": "Engineering",
+        "level": "L1",
+        "hiring_manager": "Alex Rivera",
+        "source": "Job Board",
+    }
+    existing_ids = [
+        int(candidate["candidate_id"][1:])
+        for candidate in client.get("/api/candidates").json()
+        if candidate["candidate_id"].startswith("C")
+        and candidate["candidate_id"][1:].isdigit()
+    ]
+    expected_candidate_id = f"C{max(existing_ids) + 1:04d}"
+    response = client.post("/api/candidates", json=payload)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["candidate_id"] == expected_candidate_id
+    assert set(result) == {
+        "candidate_id",
+        "added",
+        "cleared",
+        "open_total",
+        "open_by_severity",
+    }
+    assert set(result["open_by_severity"]) == {"critical", "high", "medium", "low"}
+
+    candidate = next(
+        row
+        for row in client.get("/api/candidates").json()
+        if row["candidate_id"] == expected_candidate_id
+    )
+    assert candidate["candidate_name"] == payload["candidate_name"]
+    assert candidate["current_stage"] == "Applied"
+    assert candidate["disposition"] == "Active"
+    assert candidate["applied_date"] == "2025-05-31"
+    assert candidate["days_in_current_stage"] == 0
+    assert candidate["total_days_in_process"] == 0
+
+    event = next(
+        event
+        for event in client.get("/api/audit").json()
+        if event["action"] == "candidate_added"
+    )
+    assert event["issue_id"] == expected_candidate_id
+    assert event["file"] == "recruiting_pipeline.csv"
+    assert event["value"] == payload["candidate_name"]
+    assert event["role"] == "people_ops"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("department", "Not a department"),
+        ("level", "L99"),
+        ("source", "Not a source"),
+    ],
+)
+def test_candidate_create_rejects_unknown_plan_values(
+    client: TestClient,
+    field: str,
+    value: str,
+):
+    payload = {
+        "candidate_name": "New Hire Candidate",
+        "role": "Data Analyst",
+        "department": "Engineering",
+        "level": "L1",
+        "hiring_manager": "Alex Rivera",
+        "source": "Job Board",
+    }
+    payload[field] = value
+    response = client.post("/api/candidates", json=payload)
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("role", ["hiring_manager", "leadership"])
+def test_candidate_mutations_require_resolver_access(
+    client: TestClient,
+    role: str,
+):
+    headers = {"X-View-As": role, "X-Manager": "Alex Rivera"}
+    payload = {
+        "candidate_name": "New Hire Candidate",
+        "role": "Data Analyst",
+        "department": "Engineering",
+        "level": "L1",
+        "hiring_manager": "Alex Rivera",
+        "source": "Job Board",
+    }
+    assert client.post(
+        "/api/candidates", headers=headers, json=payload
+    ).status_code == 403
+    assert client.patch(
+        "/api/candidates/C1055",
+        headers=headers,
+        json={"stage": "Applied"},
+    ).status_code == 403
+    assert client.delete(
+        "/api/candidates/C1055", headers=headers
+    ).status_code == 403
+
+
+def test_candidate_update_changes_stage_and_reports_new_issue(client: TestClient):
+    original = client.get("/api/candidates/C1055").json()["candidate"]
+    first = client.patch(
+        "/api/candidates/C1055",
+        json={"stage": "Applied"},
+    )
+    assert first.status_code == 200
+    assert "OFFER_STATUS_CONFLICT:C1055" in first.json()["cleared"]
+
+    response = client.patch(
+        "/api/candidates/C1055",
+        json={"stage": "Offer Accepted"},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert set(result) == {
+        "candidate_id",
+        "added",
+        "cleared",
+        "open_total",
+        "open_by_severity",
+    }
+    assert "OFFER_STATUS_CONFLICT:C1055" in result["added"]
+    updated = client.get("/api/candidates/C1055").json()["candidate"]
+    assert updated["current_stage"] == "Offer Accepted"
+    assert updated["disposition"] == "Hired"
+    assert updated["total_days_in_process"] == original["total_days_in_process"]
+
+    assert client.patch(
+        "/api/candidates/C1055",
+        json={"stage": "Not a stage"},
+    ).status_code == 422
+    assert client.patch(
+        "/api/candidates/UNKNOWN",
+        json={"stage": "Applied"},
+    ).status_code == 404
+
+    update_event = next(
+        event
+        for event in client.get("/api/audit").json()
+        if event["action"] == "candidate_updated"
+    )
+    assert update_event["issue_id"] == "C1055"
+    assert update_event["file"] == "recruiting_pipeline.csv"
+    assert update_event["value"] == "Offer Accepted"
+    assert update_event["role"] == "people_ops"
+
+
+def test_candidate_stage_dates_and_rejection_reason(client: TestClient):
+    added = client.post(
+        "/api/candidates",
+        json={
+            "candidate_name": "Stage Update Candidate",
+            "role": "Data Analyst",
+            "department": "Engineering",
+            "level": "L1",
+            "hiring_manager": "Alex Rivera",
+            "source": "Job Board",
+            "applied_date": "2025-05-01",
+        },
+    )
+    assert added.status_code == 200
+    candidate_id = added.json()["candidate_id"]
+
+    phone_screen = client.patch(
+        f"/api/candidates/{candidate_id}",
+        json={"stage": "Phone Screen"},
+    )
+    assert phone_screen.status_code == 200
+    candidate = client.get(f"/api/candidates/{candidate_id}").json()["candidate"]
+    assert candidate["days_in_current_stage"] == 0
+    assert candidate["total_days_in_process"] == 30
+    pipeline = list(
+        csv.DictReader(
+            io.StringIO(client.get("/api/sources/recruiting_pipeline.csv").text)
+        )
+    )
+    row = next(row for row in pipeline if row["candidate_id"] == candidate_id)
+    assert row["phone_screen_date"] == "2025-05-31"
+
+    rejected = client.patch(
+        f"/api/candidates/{candidate_id}",
+        json={"stage": "Rejected", "rejection_reason": "Not selected"},
+    )
+    assert rejected.status_code == 200
+    row = next(
+        row
+        for row in csv.DictReader(
+            io.StringIO(client.get("/api/sources/recruiting_pipeline.csv").text)
+        )
+        if row["candidate_id"] == candidate_id
+    )
+    assert row["disposition"] == "Rejected"
+    assert row["rejection_reason"] == "Not selected"
+
+    withdrew = client.patch(
+        f"/api/candidates/{candidate_id}",
+        json={"stage": "Withdrew"},
+    )
+    assert withdrew.status_code == 200
+    row = next(
+        row
+        for row in csv.DictReader(
+            io.StringIO(client.get("/api/sources/recruiting_pipeline.csv").text)
+        )
+        if row["candidate_id"] == candidate_id
+    )
+    assert row["disposition"] == "Withdrew"
+    assert row["rejection_reason"] == ""
+
+
+def test_candidate_delete_is_restored_by_reset(client: TestClient):
+    deleted = client.delete("/api/candidates/C1055")
+    assert deleted.status_code == 200
+    assert deleted.json()["candidate_id"] == "C1055"
+    assert client.get("/api/candidates/C1055").status_code == 404
+
+    remove_event = next(
+        event
+        for event in client.get("/api/audit").json()
+        if event["action"] == "candidate_removed"
+    )
+    assert remove_event["issue_id"] == "C1055"
+    assert remove_event["file"] == "recruiting_pipeline.csv"
+    assert remove_event["value"] == "Candidate_1055"
+    assert remove_event["role"] == "people_ops"
+
+    reset = client.post("/api/admin/reset", json={"restore_sources": True})
+    assert reset.status_code == 200
+    restored = client.get("/api/candidates/C1055")
+    assert restored.status_code == 200
+    assert restored.json()["candidate"]["candidate_id"] == "C1055"
+    assert client.get("/api/audit").json() == []

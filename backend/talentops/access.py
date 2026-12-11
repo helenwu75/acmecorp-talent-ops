@@ -10,21 +10,39 @@ ROLE_DETAILS = {
         "label": "People Ops Admin",
         "description": "Full access to people, recruiting, compensation, and resolutions.",
         "can_resolve": True,
+        "pages": [
+            "overview",
+            "reconciliation",
+            "candidates",
+            "hiring_plan",
+            "people",
+            "reports",
+            "sources",
+        ],
     },
     "recruiting": {
         "label": "Recruiting Ops",
         "description": "Access to recruiting, directory, and compensation data.",
         "can_resolve": True,
+        "pages": [
+            "overview",
+            "reconciliation",
+            "candidates",
+            "hiring_plan",
+            "reports",
+        ],
     },
     "hiring_manager": {
         "label": "Hiring Manager",
         "description": "Access to recruiting data for the selected manager's candidates.",
         "can_resolve": False,
+        "pages": ["candidates", "hiring_plan"],
     },
     "leadership": {
         "label": "Leadership",
         "description": "Access to recruiting data and compensation aggregates.",
         "can_resolve": False,
+        "pages": ["overview", "hiring_plan", "people", "reports"],
     },
 }
 
@@ -72,6 +90,14 @@ def viewer_from_request(request: Request, managers: list[str]) -> Viewer:
 def require_resolver(viewer: Viewer) -> None:
     if not viewer.can_resolve:
         raise HTTPException(status_code=403, detail="This role cannot resolve issues.")
+
+
+def require_page(viewer: Viewer, page: str) -> None:
+    if page not in ROLE_DETAILS[viewer.role]["pages"]:
+        raise HTTPException(
+            status_code=403,
+            detail="This role cannot open this page.",
+        )
 
 
 def row_allowed(viewer: Viewer, row: dict[str, Any]) -> bool:

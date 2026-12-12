@@ -176,6 +176,7 @@ export interface IssueList {
   counts: {
     by_status: Record<IssueStatus, number>
     by_severity: Record<Severity, number>
+    open_by_severity: Record<Severity, number>
     by_rule: Record<string, number>
   }
 }

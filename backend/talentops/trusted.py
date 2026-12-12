@@ -51,6 +51,18 @@ def trusted_statuses(
         for row in data.tables["recruiting_pipeline.csv"]
     }
     statuses.update(offer_statuses(data, resolutions, open_issue_ids))
+    pipeline_by_name: dict[str, list[dict[str, Any]]] = {}
+    for row in data.tables["recruiting_pipeline.csv"]:
+        pipeline_by_name.setdefault(row["candidate_name"], []).append(row)
+    for employee in data.tables["people_events.csv"]:
+        if employee["event_type"] != "Hire":
+            continue
+        resolution = resolutions.get(f"HR_HIRE_ATS_CONFLICT:{employee['employee_id']}")
+        if not resolution or resolution["action"] not in {"select_option", "custom_value"}:
+            continue
+        value = str(resolution["value"])
+        for candidate in pipeline_by_name.get(employee["employee_name"], []):
+            statuses[candidate["candidate_id"]] = PIPELINE_STATUS.get(value, value)
     return statuses
 
 

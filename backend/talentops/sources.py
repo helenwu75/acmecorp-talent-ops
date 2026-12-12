@@ -3,9 +3,10 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import math
 import os
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +43,20 @@ NUMBER_FIELDS = {
     "time_to_start_days",
 }
 BOOLEAN_FIELDS = {"competing_offer"}
+DATE_FIELDS = {
+    "applied_date",
+    "phone_screen_date",
+    "assessment_date",
+    "hm_interview_date",
+    "final_round_date",
+    "offer_extended_date",
+    "offer_close_date",
+    "offer_date",
+    "start_date",
+    "close_date",
+    "event_date",
+    "target_start_date",
+}
 UNIQUE_FIELDS = {
     "recruiting_pipeline.csv": ("candidate_id",),
     "offer_log.csv": ("offer_id", "candidate_id"),
@@ -78,12 +93,19 @@ def _convert(column: str, value: str) -> Any:
     if value == "":
         return None
     if column in INTEGER_FIELDS:
-        return int(float(value))
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("Non-finite integer value.")
+        return int(number)
     if column in NUMBER_FIELDS:
         number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("Non-finite numeric value.")
         return int(number) if number.is_integer() else number
     if column in BOOLEAN_FIELDS:
         return value.lower() == "true"
+    if column in DATE_FIELDS:
+        return date.fromisoformat(value).isoformat()
     return value
 
 
@@ -233,6 +255,7 @@ def _validate_csv(
 
     unique_fields = UNIQUE_FIELDS.get(file, ())
     seen: dict[str, dict[str, int]] = {column: {} for column in unique_fields}
+    seen_plan_keys: dict[tuple[str, str], int] = {}
     row_count = 0
     try:
         for row_number, values in enumerate(reader, start=2):
@@ -263,8 +286,16 @@ def _validate_csv(
                         }
                     )
             for column in unique_fields:
-                value = row[column]
-                if value in seen[column]:
+                value = row[column].strip()
+                if not value:
+                    errors.append(
+                        {
+                            "row": row_number,
+                            "column": column,
+                            "message": "Required identifier cannot be blank.",
+                        }
+                    )
+                elif value in seen[column]:
                     errors.append(
                         {
                             "row": row_number,
@@ -276,6 +307,28 @@ def _validate_csv(
                     )
                 else:
                     seen[column][value] = row_number
+            if file == "headcount_plan.csv":
+                plan_key = (row["department"].strip(), row["level"].strip())
+                if not plan_key[0] or not plan_key[1]:
+                    errors.append(
+                        {
+                            "row": row_number,
+                            "column": "department",
+                            "message": "Department and level are required.",
+                        }
+                    )
+                elif plan_key in seen_plan_keys:
+                    errors.append(
+                        {
+                            "row": row_number,
+                            "column": "level",
+                            "message": (
+                                f"Duplicate department/level; first seen on row {seen_plan_keys[plan_key]}."
+                            ),
+                        }
+                    )
+                else:
+                    seen_plan_keys[plan_key] = row_number
             if len(errors) >= 50:
                 break
     except csv.Error as error:

@@ -93,8 +93,10 @@ export function useCandidateEdit() {
     remove: useMutation({
       mutationFn: (id: string) => send(`/candidates/${encodeURIComponent(id)}`, 'DELETE'),
       onSuccess: (_, id) => {
-        queryClient.removeQueries({ queryKey: [`/candidates/${encodeURIComponent(id)}`] })
-        return onSuccess()
+        const key = `/candidates/${encodeURIComponent(id)}`
+        void queryClient.cancelQueries({ queryKey: [key] })
+        queryClient.removeQueries({ queryKey: [key] })
+        void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== key })
       },
     }),
   }

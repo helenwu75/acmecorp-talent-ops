@@ -124,7 +124,7 @@ export default function ReconciliationPage() {
     setParams(next, { replace: true })
   }
   const search = params.toString() ? `?${params.toString()}` : ''
-  const sev = open.data?.counts.by_severity
+  const sev = open.data?.counts.open_by_severity
 
   return (
     <div className="space-y-5">

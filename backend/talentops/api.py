@@ -235,12 +235,20 @@ def _date_from_env() -> date:
         raise RuntimeError("AS_OF_DATE must be an ISO date (YYYY-MM-DD).") from error
 
 
+def _safe_csv_cell(value: Any) -> Any:
+    if value is None:
+        return ""
+    if isinstance(value, str) and value and value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{value}"
+    return value
+
+
 def _csv_response(filename: str, fields: tuple[str, ...], rows: list[dict[str, Any]]) -> Response:
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow(fields)
     for row in rows:
-        writer.writerow("" if row.get(field) is None else row.get(field) for field in fields)
+        writer.writerow(_safe_csv_cell(row.get(field)) for field in fields)
     return Response(
         output.getvalue(),
         media_type="text/csv",
@@ -282,6 +290,7 @@ def _apply_source(runtime: Runtime, source_name: str, content: bytes) -> dict[st
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.resolve().is_relative_to(runtime.upload_dir.resolve()):
         raise HTTPException(status_code=404, detail="Source file not found.")
+    previous_bytes = destination.read_bytes() if destination.is_file() else None
     temporary_path = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -295,7 +304,15 @@ def _apply_source(runtime: Runtime, source_name: str, content: bytes) -> dict[st
     finally:
         if temporary_path and temporary_path.exists():
             temporary_path.unlink()
-    runtime.reload_sources()
+    try:
+        runtime.reload_sources()
+    except Exception:
+        if previous_bytes is not None:
+            destination.write_bytes(previous_bytes)
+        elif destination.exists():
+            destination.unlink()
+        runtime.reload_sources()
+        raise
     open_issues = [
         issue for issue in runtime.issues if issue["status"] == "open"
     ]
@@ -527,7 +544,7 @@ def create_app() -> FastAPI:
         value: str | int | float | None = None
         if action == "select_option":
             _select_option(runtime, issue, option_id or "", body.note, viewer.role)
-            return _find_issue(runtime, issue_id)
+            return issue_detail(_find_issue(runtime, issue_id), viewer)
         elif action == "custom_value":
             if not issue["allows_custom_value"]:
                 raise HTTPException(
@@ -551,7 +568,7 @@ def create_app() -> FastAPI:
             viewer.role,
         )
         runtime.refresh()
-        return _find_issue(runtime, issue_id)
+        return issue_detail(_find_issue(runtime, issue_id), viewer)
 
     @app.post("/api/issues/bulk-resolve")
     def bulk_resolve(body: BulkResolveBody, request: Request):
@@ -592,7 +609,7 @@ def create_app() -> FastAPI:
         _find_issue(runtime, issue_id)
         runtime.store.reopen(issue_id, viewer.role)
         runtime.refresh()
-        return _find_issue(runtime, issue_id)
+        return issue_detail(_find_issue(runtime, issue_id), viewer)
 
     @app.get("/api/audit")
     def get_audit(
@@ -602,6 +619,8 @@ def create_app() -> FastAPI:
         runtime = _runtime(request)
         viewer = _viewer(request, runtime)
         require_page(viewer, "reconciliation")
+        if viewer.role in {"people_ops", "recruiting"}:
+            return runtime.store.audit(limit)
         permitted_ids = {
             issue["id"]
             for issue in runtime.issues
@@ -611,15 +630,6 @@ def create_app() -> FastAPI:
             event
             for event in runtime.store.audit(1000)
             if event["issue_id"] in permitted_ids
-            or (
-                event["action"] == "source_uploaded"
-                and viewer.role in {"people_ops", "recruiting"}
-            )
-            or (
-                event["action"]
-                in {"candidate_added", "candidate_updated", "candidate_removed"}
-                and viewer.role in {"people_ops", "recruiting"}
-            )
         ]
         return events[:limit]
 

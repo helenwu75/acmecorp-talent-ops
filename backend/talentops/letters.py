@@ -22,7 +22,7 @@ def parse_letter(text: str, file: str) -> dict[str, Any]:
         value = match(pattern)
         return int(value.replace(",", "")) if value else default
 
-    date_text = match(r"^([A-Z][a-z]+ \d{1,2}, 2025)$", re.M)
+    date_text = match(r"^([A-Z][a-z]+ \d{1,2}, \d{4})$", re.M)
     start_text = match(r"^Start Date:\s*(.+)$", re.M)
     variable_line = next(
         (
@@ -47,7 +47,7 @@ def parse_letter(text: str, file: str) -> dict[str, Any]:
     return {
         "file": file,
         "offer_date": datetime.strptime(date_text, "%B %d, %Y").date().isoformat(),
-        "candidate_name": match(r"^([A-Z][a-z]+ [A-Z][a-z]+)  —  Signature", re.M),
+        "candidate_name": match(r"^(.+?)\s+—\s+Signature", re.M),
         "candidate_id": match(r"Candidate ID:\s*(\S+)"),
         "role": match(r"Role:\s*(.+)"),
         "department": match(r"Department:\s*(.+)"),
@@ -72,7 +72,7 @@ def parse_letter(text: str, file: str) -> dict[str, Any]:
             "accelerated vesting" in clause.lower() for clause in clauses
         ),
         "lines": {
-            "offer_date": line_number(r"^[A-Z][a-z]+ \d{1,2}, 2025$"),
+            "offer_date": line_number(r"^[A-Z][a-z]+ \d{1,2}, \d{4}$"),
             "start_date": line_number(r"^Start Date:"),
             "base_salary_usd": line_number(r"^Base Salary:"),
             "bonus_pct": line_number(r"^Annual Bonus Target:"),

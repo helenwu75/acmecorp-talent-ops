@@ -64,9 +64,12 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
       <aside className="border-b border-rule lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-r lg:border-b-0">
-        <Link to="/" aria-label="Cognition Talent Ops" className="flex items-center gap-2.5 px-6 pt-5 pb-4 lg:pt-10 lg:pb-8">
-          <Logomark className="size-5" />
-          <span className="text-[15px] font-medium tracking-[-0.01em]">Talent Ops</span>
+        <Link to="/" aria-label="AcmeCorp Talent Ops" className="flex items-center gap-2.5 px-6 pt-5 pb-4 lg:pt-10 lg:pb-8">
+          <Logomark className="size-5 shrink-0" />
+          <span className="flex flex-col leading-tight">
+            <span className="text-[15px] font-medium tracking-[-0.01em]">AcmeCorp</span>
+            <span className="text-[11px] text-muted">Talent Ops</span>
+          </span>
         </Link>
         <nav aria-label="Main" className="flex gap-5 overflow-x-auto px-6 pb-3 lg:flex-col lg:gap-0 lg:overflow-visible lg:pb-0">
           {nav.map((item) => (

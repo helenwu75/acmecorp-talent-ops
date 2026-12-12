@@ -1062,7 +1062,7 @@ def meta(data: SourceData, as_of_date: date) -> dict[str, Any]:
         if row["department"] and row["level"]:
             plan_levels_by_department[row["department"]].add(row["level"])
     return {
-        "product": "Cognition Talent Ops",
+        "product": "AcmeCorp Talent Ops",
         "as_of_date": as_of_date.isoformat(),
         "roles": [
             {

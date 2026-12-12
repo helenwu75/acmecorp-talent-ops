@@ -6,7 +6,7 @@ import { Button, DataTable, Empty, IssueStatusLabel, PageHeader, Panel, QuerySta
 import { cx } from '../components/styles'
 import { ACTION_LABELS, dateTime, num, OPTION_NAMES, ROLE_LABELS, value as fmtValue } from '../format'
 import { useBulkResolve, useReset } from '../mutations'
-import type { AuditEvent, Issue, IssueList, IssueStatus } from '../types'
+import type { AuditEvent, Issue, IssueList, IssueStatus, IssueSummary } from '../types'
 import { useApi, useCanResolve, useMeta, useViewer } from '../hooks'
 
 const STATUS_TABS: { value: IssueStatus | 'all'; label: string }[] = [
@@ -70,29 +70,116 @@ function DecisionLog() {
   )
 }
 
+type SavedView = {
+  id: string
+  name: string
+  params: Record<string, string>
+  builtin?: boolean
+}
+
+const BUILTIN_VIEWS: SavedView[] = [
+  { id: 'builtin-critical', name: 'Critical only', params: { severity: 'critical' }, builtin: true },
+  { id: 'builtin-offers', name: 'Offer conflicts', params: { rule: 'OFFER_STATUS_CONFLICT' }, builtin: true },
+  { id: 'builtin-hr', name: 'HR handoff gaps', params: { rule: 'ACCEPTED_NOT_IN_HR' }, builtin: true },
+]
+
+const SAVED_VIEWS_KEY = 'acmecorp.reconciliation.savedViews'
+
+function loadCustomViews(): SavedView[] {
+  try {
+    const raw = window.localStorage.getItem(SAVED_VIEWS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function buildCriticalDigest(issues: IssueSummary[], asOfDate?: string): string {
+  const urgent = issues.filter((i) => i.status === 'open' && (i.severity === 'critical' || i.severity === 'high'))
+  const critCount = urgent.filter((i) => i.severity === 'critical').length
+  const highCount = urgent.filter((i) => i.severity === 'high').length
+  const byRule = new Map<string, { label: string; count: number; samples: string[] }>()
+  for (const item of urgent) {
+    const entry = byRule.get(item.rule) ?? { label: item.rule_label, count: 0, samples: [] }
+    entry.count += 1
+    if (entry.samples.length < 3) {
+      entry.samples.push(item.candidate_name ? `${item.candidate_name} (${item.entity_id})` : item.entity_id)
+    }
+    byRule.set(item.rule, entry)
+  }
+  const lines = [
+    `*AcmeCorp Talent Ops — Reconciliation Digest*${asOfDate ? ` (as of ${asOfDate})` : ''}`,
+    `Open urgent issues: *${critCount} critical*, *${highCount} high* (${urgent.length} total)`,
+    '',
+    ...[...byRule.values()].map(
+      (g) => `• ${g.label}: ${g.count} (${g.samples.join(', ')}${g.count > g.samples.length ? `, +${g.count - g.samples.length} more` : ''})`,
+    ),
+  ]
+  return lines.join('\n')
+}
+
 function BulkResolve({ rule }: { rule: string }) {
   const list = useApi<IssueList>(`/issues?status=open&rule=${rule}`)
   const firstId = list.data?.issues[0]?.id ?? ''
   const first = useApi<Issue>(`/issues/${encodeURIComponent(firstId)}`, { enabled: firstId !== '' })
   const bulk = useBulkResolve()
   const [choice, setChoice] = useState('')
-  const count = list.data?.issues.length ?? 0
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const issues = list.data?.issues ?? []
+  const count = issues.length
   if (!first.data || count < 2) return bulk.isSuccess ? <p className="text-[13px] text-ok">{num(bulk.data.resolved)} resolved</p> : null
   const options = first.data.options.map((o) => [o.id, OPTION_NAMES[o.id] ?? o.label] as [string, string])
   const chosen = options.find(([id]) => id === choice)?.[1]
   return (
-    <div className="flex flex-wrap items-end gap-3 border border-rule bg-panel px-3 py-2.5">
-      <Select label={`All ${count} open in this check`} value={choice} onChange={(e) => setChoice(e.target.value)} options={[['', 'Choose value'], ...options]} />
-      <Button
-        variant="primary"
-        disabled={!choice || bulk.isPending}
-        onClick={() => {
-          if (window.confirm(`Resolve ${count} issues with “${chosen}”?`)) bulk.mutate({ rule, option_id: choice })
-        }}
-      >
-        Apply to all
-      </Button>
-      {bulk.isError && <span className="text-[13px] text-crit">{bulk.error.message}</span>}
+    <div className="space-y-3 border border-rule bg-panel px-3.5 py-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <Select
+          label={`All ${count} open in this check`}
+          value={choice}
+          onChange={(e) => {
+            setChoice(e.target.value)
+            setPreviewOpen(false)
+          }}
+          options={[['', 'Choose value'], ...options]}
+        />
+        <Button variant="primary" disabled={!choice || bulk.isPending} onClick={() => setPreviewOpen(true)}>
+          Preview changes
+        </Button>
+        {bulk.isError && <span className="text-[13px] text-crit">{bulk.error.message}</span>}
+      </div>
+      {previewOpen && choice && (
+        <div className="space-y-2.5 border-t border-rule pt-3 text-[13px]">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="font-medium">
+              Resolve {num(count)} open issues with “{chosen}”
+            </span>
+            <span className="text-[12px] text-muted">Each change is logged individually in the decision log</span>
+          </div>
+          <ul className="grid gap-1 text-[12px] text-ink-2 sm:grid-cols-2">
+            {issues.slice(0, 6).map((item) => (
+              <li key={item.id} className="truncate">
+                <span className="font-mono text-muted">{item.entity_id}</span>{' '}
+                <span>{item.candidate_name ?? item.title}</span>
+              </li>
+            ))}
+          </ul>
+          {count > 6 && <p className="text-[12px] text-muted">and {num(count - 6)} more open issues in this check</p>}
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Button
+              variant="primary"
+              disabled={bulk.isPending}
+              onClick={() => {
+                bulk.mutate({ rule, option_id: choice }, { onSuccess: () => setPreviewOpen(false) })
+              }}
+            >
+              Confirm and apply to {num(count)}
+            </Button>
+            <Button onClick={() => setPreviewOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -117,12 +204,75 @@ export default function ReconciliationPage() {
   const list = useApi<IssueList>(`/issues${toQuery(filters)}`, { placeholderData: (prev) => prev })
   const open = useApi<IssueList>('/issues?status=open')
 
+  const [customViews, setCustomViews] = useState<SavedView[]>(() => loadCustomViews())
+  const [digestCopied, setDigestCopied] = useState(false)
+
   const setFilter = (key: string, val: string) => {
     const next = new URLSearchParams(params)
     if (val) next.set(key, val)
     else next.delete(key)
     setParams(next, { replace: true })
   }
+  const applySavedView = (v: SavedView) => {
+    const next = new URLSearchParams()
+    for (const [k, val] of Object.entries(v.params)) {
+      if (val) next.set(k, val)
+    }
+    setParams(next, { replace: true })
+  }
+  const hasActiveFilters = Boolean(filters.severity || filters.rule || filters.department || filters.q || status !== 'open')
+  const saveCurrentView = () => {
+    const suggested = [
+      filters.severity,
+      meta.data?.rules.find((r) => r.rule === filters.rule)?.label,
+      filters.department,
+      filters.q,
+    ]
+      .filter(Boolean)
+      .join(' ') || 'Custom view'
+    const name = window.prompt('Name this saved view', suggested)?.trim()
+    if (!name) return
+    const saved: SavedView = {
+      id: `custom-${Date.now()}`,
+      name,
+      params: Object.fromEntries(
+        Object.entries({
+          status: status === 'open' ? '' : status,
+          severity: filters.severity,
+          rule: filters.rule,
+          department: filters.department,
+          q: filters.q,
+        }).filter(([, val]) => val !== ''),
+      ),
+    }
+    const next = [...customViews, saved]
+    setCustomViews(next)
+    try {
+      window.localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(next))
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  const removeSavedView = (id: string) => {
+    const next = customViews.filter((v) => v.id !== id)
+    setCustomViews(next)
+    try {
+      window.localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(next))
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  const copyDigest = async () => {
+    const text = buildCriticalDigest(open.data?.issues ?? [], meta.data?.as_of_date)
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      // fallback if clipboard API unavailable
+    }
+    setDigestCopied(true)
+    window.setTimeout(() => setDigestCopied(false), 2500)
+  }
+  const allViews = [...BUILTIN_VIEWS, ...customViews]
   const search = params.toString() ? `?${params.toString()}` : ''
   const sev = open.data?.counts.open_by_severity
 
@@ -131,7 +281,14 @@ export default function ReconciliationPage() {
       <PageHeader
         title="Reconciliation"
         meta={sev && <Stats items={[[num(open.data?.counts.by_status.open), 'open'], [num(sev.critical), 'critical'], [num(sev.high), 'high']]} />}
-        actions={<Button onClick={() => void download(`/issues.csv${toQuery(filters)}`, viewer, 'issues.csv')}>Export CSV</Button>}
+        actions={
+          <>
+            <Button onClick={() => void copyDigest()} disabled={!open.data}>
+              {digestCopied ? 'Digest copied' : 'Copy digest'}
+            </Button>
+            <Button onClick={() => void download(`/issues.csv${toQuery(filters)}`, viewer, 'issues.csv')}>Export CSV</Button>
+          </>
+        }
       />
       <Tabs
         label="View"
@@ -181,6 +338,60 @@ export default function ReconciliationPage() {
               options={[['', 'All'], ...(meta.data?.departments ?? [])]}
             />
             <SearchInput label="Search" value={filters.q} onChange={(v) => setFilter('q', v)} placeholder="Name or ID" />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+            <span className="text-muted">Views</span>
+            {allViews.map((v) => {
+              const active =
+                (v.params.status ?? '') === (status === 'open' ? '' : status) &&
+                (v.params.severity ?? '') === filters.severity &&
+                (v.params.rule ?? '') === filters.rule &&
+                (v.params.department ?? '') === filters.department &&
+                (v.params.q ?? '') === filters.q
+              return (
+                <span key={v.id} className="inline-flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => applySavedView(v)}
+                    aria-pressed={active}
+                    className={cx(
+                      'border px-2 py-0.5 transition-colors hover:border-ink',
+                      active ? 'border-accent bg-accent-soft text-ink' : 'border-rule bg-panel text-ink-2',
+                    )}
+                  >
+                    {v.name}
+                  </button>
+                  {!v.builtin && (
+                    <button
+                      type="button"
+                      onClick={() => removeSavedView(v.id)}
+                      aria-label={`Delete ${v.name}`}
+                      className="border border-l-0 border-rule bg-panel px-1.5 py-0.5 text-muted hover:text-ink"
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              )
+            })}
+            {hasActiveFilters && (
+              <>
+                <button
+                  type="button"
+                  onClick={saveCurrentView}
+                  className="border border-dashed border-rule-strong px-2 py-0.5 text-ink-2 hover:border-ink hover:text-ink"
+                >
+                  Save view
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setParams(new URLSearchParams(), { replace: true })}
+                  className="px-1.5 py-0.5 text-muted hover:text-ink"
+                >
+                  Clear
+                </button>
+              </>
+            )}
           </div>
           {filters.rule && canResolve && status === 'open' && <BulkResolve key={filters.rule} rule={filters.rule} />}
 

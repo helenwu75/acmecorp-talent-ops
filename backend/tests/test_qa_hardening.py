@@ -288,3 +288,59 @@ def test_rbac_raw_api_masking_and_page_blocks(tmp_path: Path, monkeypatch):
         assert all(e["base_salary_usd"] is None for e in lead_people)
         assert all(e["termination_reason"] is None for e in lead_people)
         assert all(e["tenure_months"] is None for e in lead_people)
+
+
+def test_token_auth_mode_enforces_signed_bearer_tokens(tmp_path: Path, monkeypatch):
+    from talentops.access import create_access_token
+
+    secret = "test-hmac-secret-acmecorp"
+    monkeypatch.setenv("AUTH_MODE", "token")
+    monkeypatch.setenv("AUTH_SECRET", secret)
+    with _client(tmp_path, monkeypatch) as client:
+        assert client.get("/api/overview").status_code == 401
+        assert (
+            client.get("/api/overview", headers={"Authorization": "Bearer invalid.token.sig"}).status_code
+            == 401
+        )
+        expired = create_access_token("people_ops", secret, exp_seconds=-10)
+        assert (
+            client.get("/api/overview", headers={"Authorization": f"Bearer {expired}"}).status_code
+            == 401
+        )
+        lead_tok = create_access_token("leadership", secret)
+        assert (
+            client.get("/api/overview", headers={"Authorization": f"Bearer {lead_tok}"}).status_code
+            == 200
+        )
+        assert (
+            client.get("/api/sources", headers={"Authorization": f"Bearer {lead_tok}"}).status_code
+            == 403
+        )
+        po_tok = create_access_token("people_ops", secret)
+        manager = client.get("/api/meta", headers={"Authorization": f"Bearer {po_tok}"}).json()["managers"][0]
+        hm_tok = create_access_token("hiring_manager", secret, manager=manager)
+        cands = client.get("/api/candidates", headers={"Authorization": f"Bearer {hm_tok}"}).json()
+        assert len(cands) > 0
+        assert all(c["hiring_manager"] == manager for c in cands)
+
+
+def test_sync_connector_endpoint_json_and_validation(tmp_path: Path, monkeypatch):
+    with _client(tmp_path, monkeypatch) as client:
+        headers = {"X-View-As": "people_ops"}
+        connectors = client.get("/api/sync/connectors", headers=headers).json()["connectors"]
+        assert {c["connector"] for c in connectors} == {"greenhouse", "offer_log", "rippling", "headcount_plan"}
+        assert client.post("/api/sync/unknown", headers=headers, json={"records": []}).status_code == 404
+
+        raw = client.get("/api/sources/offer_log.csv", headers=headers).text
+        rows = list(csv.DictReader(io.StringIO(raw)))
+        for row in rows:
+            if row["candidate_id"] == "C1055":
+                row["offer_status"] = "Accepted"
+                row["offer_date"] = "2025-05-01"
+                row["start_date"] = "2025-06-15"
+        resp = client.post("/api/sync/offer_log", headers=headers, json={"records": rows})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["connector"] == "offer_log"
+        assert body["origin"] == "synced"
+        assert "OFFER_STATUS_CONFLICT:C1055" in body["cleared"]

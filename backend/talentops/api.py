@@ -366,7 +366,7 @@ def create_app() -> FastAPI:
         )
         yield
 
-    app = FastAPI(title="Cognition Talent Ops", lifespan=lifespan)
+    app = FastAPI(title="AcmeCorp Talent Ops", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173"],
@@ -429,6 +429,74 @@ def create_app() -> FastAPI:
         return {
             "file": source_name,
             "origin": "uploaded",
+            **changes,
+        }
+
+    SYNC_CONNECTORS = {
+        "greenhouse": "recruiting_pipeline.csv",
+        "offer_log": "offer_log.csv",
+        "rippling": "people_events.csv",
+        "headcount_plan": "headcount_plan.csv",
+    }
+
+    @app.get("/api/sync/connectors")
+    def list_sync_connectors(request: Request):
+        runtime = _runtime(request)
+        viewer = _viewer(request, runtime)
+        require_page(viewer, "sources")
+        return {
+            "connectors": [
+                {"connector": key, "target_file": target}
+                for key, target in SYNC_CONNECTORS.items()
+            ]
+        }
+
+    @app.post("/api/sync/{connector}")
+    async def sync_connector(connector: str, request: Request):
+        runtime = _runtime(request)
+        viewer = _viewer(request, runtime)
+        require_page(viewer, "sources")
+        require_resolver(viewer)
+        source_name = SYNC_CONNECTORS.get(connector)
+        if not source_name:
+            raise HTTPException(status_code=404, detail=f"Unknown sync connector: {connector}")
+        content_type = request.headers.get("content-type", "").lower()
+        if "application/json" in content_type:
+            try:
+                body = await request.json()
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail="Invalid JSON payload.") from exc
+            records = body.get("records") if isinstance(body, dict) else None
+            if not isinstance(records, list) or not records:
+                raise HTTPException(
+                    status_code=422,
+                    detail="JSON sync payload must include a non-empty 'records' array.",
+                )
+            source_path = runtime.data.file_paths.get(source_name)
+            if source_path and source_path.is_file():
+                with source_path.open("r", encoding="utf-8-sig", newline="") as handle:
+                    headers = next(csv.reader(handle), list(records[0].keys()))
+            else:
+                headers = list(records[0].keys())
+            buf = io.StringIO()
+            writer = csv.DictWriter(buf, fieldnames=headers, extrasaction="ignore")
+            writer.writeheader()
+            for row in records:
+                if not isinstance(row, dict):
+                    raise HTTPException(status_code=422, detail="Each sync record must be an object.")
+                writer.writerow({h: "" if row.get(h) is None else row.get(h) for h in headers})
+            content = buf.getvalue().encode("utf-8")
+        else:
+            content = await request.body()
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Payload exceeds 5 MB.")
+        changes = _apply_source(runtime, source_name, content)
+        sha256 = hashlib.sha256(content).hexdigest()
+        runtime.store.source_uploaded(source_name, sha256, viewer.role)
+        return {
+            "connector": connector,
+            "file": source_name,
+            "origin": "synced",
             **changes,
         }
 

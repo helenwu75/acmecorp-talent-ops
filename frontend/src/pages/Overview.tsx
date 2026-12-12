@@ -8,22 +8,58 @@ import { useApi, useCanOpen, useMeta } from '../hooks'
 
 const link = 'text-accent hover:underline underline-offset-4'
 
-type Step = { label: string; value: number; rule?: string; issues?: number }
+type Step = { label: string; hint: string; value: number; tone?: string; rule?: string; issues?: number }
 
 function hireSteps(b: HireBridge): Step[] {
   return [
-    { label: 'Marked hired in recruiting pipeline', value: b.pipeline_hired },
-    { label: 'Not accepted in offer log', value: b.offer_conflicts_open, rule: 'OFFER_STATUS_CONFLICT', issues: b.offer_conflicts_open },
-    { label: 'Accepted in offer log', value: b.offer_log_accepted },
-    { label: 'Start date has passed', value: b.due_to_start },
-    { label: 'Found in HR records', value: b.hr_confirmed, rule: 'ACCEPTED_NOT_IN_HR', issues: b.due_to_start - b.hr_confirmed },
+    {
+      label: 'ATS: marked hired',
+      hint: 'Candidates with disposition = Hired in recruiting_pipeline.csv.',
+      value: b.pipeline_hired,
+    },
+    {
+      label: 'Less: offer not accepted in offer log',
+      hint: 'Marked hired in ATS, but offer_log.csv shows Declined, Withdrawn, or Negotiating.',
+      value: b.offer_conflicts_open,
+      tone: 'bg-high',
+      rule: 'OFFER_STATUS_CONFLICT',
+      issues: b.offer_conflicts_open,
+    },
+    {
+      label: 'Offer log: confirmed accepted',
+      hint: 'Hires supported by an accepted offer (or resolved as Hired).',
+      value: b.offer_log_accepted,
+    },
+    {
+      label: 'Due to have started by report date',
+      hint: 'Accepted offers whose start_date is on or before the as-of date (excludes future starts).',
+      value: b.due_to_start,
+    },
+    {
+      label: 'Confirmed started in HR',
+      hint: 'Accepted offers due to have started that match a Hire event in people_events.csv.',
+      value: b.hr_confirmed,
+      tone: 'bg-ok',
+      rule: 'ACCEPTED_NOT_IN_HR',
+      issues: b.due_to_start - b.hr_confirmed,
+    },
   ]
 }
 
 function stepColumns(canReview: boolean, max: number): Column<Step>[] {
   const cols: Column<Step>[] = [
-    { key: 'label', header: 'Step', render: (s) => s.label, className: 'whitespace-nowrap' },
-    { key: 'bar', header: <span className="sr-only">Chart</span>, render: (s) => <Bar value={s.value} max={max} />, className: 'w-[45%] align-middle' },
+    {
+      key: 'label',
+      header: 'Reconciliation step',
+      render: (s) => <Hint hint={s.hint}>{s.label}</Hint>,
+      className: 'whitespace-nowrap',
+    },
+    {
+      key: 'bar',
+      header: <span className="sr-only">Chart</span>,
+      render: (s) => <Bar value={s.value} max={max} tone={s.tone} label={s.label} />,
+      className: 'w-[45%] align-middle',
+    },
     { key: 'value', header: 'Hires', align: 'right', render: (s) => num(s.value), className: 'w-24' },
   ]
   if (canReview)

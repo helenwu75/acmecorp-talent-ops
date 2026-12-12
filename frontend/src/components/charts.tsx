@@ -6,7 +6,7 @@ function ChartTip({ children }: { children: ReactNode }) {
   return (
     <span
       role="tooltip"
-      className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 whitespace-nowrap bg-ink px-2.5 py-1.5 text-[12px] leading-snug font-normal text-paper shadow-sm tabular"
+      className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 whitespace-nowrap bg-ink px-2.5 py-1 text-[12px] leading-snug font-normal text-paper shadow-sm tabular"
     >
       {children}
     </span>
@@ -39,8 +39,7 @@ export function Bar({
     >
       {hovered && (
         <ChartTip>
-          {label ? `${label}: ` : ''}
-          {num(value)} ({share}% of {num(max)})
+          {share}% ({num(value)} of {num(max)})
         </ChartTip>
       )}
       <div className="h-2 w-full bg-sunk">
@@ -82,7 +81,7 @@ export function StackedBar({ parts, max }: { parts: Part[]; max: number }) {
     >
       {hoveredPart && (
         <ChartTip>
-          <span className="font-medium capitalize">{hoveredPart.label}</span>: {num(hoveredPart.value)} ({share}% of {num(total)})
+          <span className="capitalize">{hoveredPart.label}</span> {num(hoveredPart.value)} ({share}%)
         </ChartTip>
       )}
       <div className="flex h-3 w-full bg-sunk">
@@ -127,6 +126,7 @@ export function MonthlyBars({
       >
         {months.map((m) => {
           const isHovered = hoveredMonth === m.label
+          const net = m.values.length === 2 ? m.values[0] - m.values[1] : null
           return (
             <div
               key={m.label}
@@ -142,9 +142,8 @@ export function MonthlyBars({
             >
               {isHovered && (
                 <ChartTip>
-                  <span className="font-medium">{m.label}</span>
-                  {' — '}
-                  {m.values.map((v, i) => `${series[i].label}: ${num(v)}`).join(', ')}
+                  {m.values.map((v, i) => `${series[i].label} ${num(v)}`).join(', ')}
+                  {net !== null && ` (net ${net > 0 ? `+${num(net)}` : num(net)})`}
                 </ChartTip>
               )}
               <div className="flex h-36 w-full items-end justify-center gap-0.5">
@@ -196,11 +195,7 @@ export function CountButton({
         active ? 'border-accent bg-accent-soft' : 'border-rule bg-panel',
       )}
     >
-      {hovered && (
-        <ChartTip>
-          {label}: {num(value)} ({share}% of largest stage)
-        </ChartTip>
-      )}
+      {hovered && <ChartTip>{share}% of peak stage</ChartTip>}
       <span className="truncate text-[12px] text-muted">{label}</span>
       <span className="text-[18px] leading-none tabular">{num(value)}</span>
       <div className="h-2 w-full bg-sunk" aria-hidden>

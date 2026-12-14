@@ -1,6 +1,6 @@
-# Cognition Talent Ops — API and data contract (v1, frozen)
+# AcmeCorp Talent Ops — API contract
 
-Backend and frontend both build against this file. Change it only by agreement.
+HTTP and JSON contract between the FastAPI backend and React frontend.
 
 ## Conventions
 

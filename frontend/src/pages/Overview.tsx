@@ -8,40 +8,50 @@ import { useApi, useCanOpen, useMeta } from '../hooks'
 
 const link = 'text-accent hover:underline underline-offset-4'
 
-type Step = { label: string; hint: string; value: number; tone?: string; rule?: string; issues?: number }
+type Step = {
+  label: string
+  hint: string
+  value: number
+  tone?: string
+  rule?: string
+  issues?: number
+  actionLabel?: (n: number) => string
+}
 
 function hireSteps(b: HireBridge): Step[] {
   return [
     {
-      label: 'ATS: marked hired',
-      hint: 'Candidates with disposition = Hired in recruiting_pipeline.csv.',
+      label: 'Marked hired in recruiting',
+      hint: 'Candidates marked as Hired in the recruiting pipeline.',
       value: b.pipeline_hired,
     },
     {
-      label: 'Less: offer not accepted in offer log',
-      hint: 'Marked hired in ATS, but offer_log.csv shows Declined, Withdrawn, or Negotiating.',
+      label: 'Offer not actually accepted',
+      hint: 'Marked hired in recruiting, but the offer log shows Declined, Withdrawn, or Negotiating.',
       value: b.offer_conflicts_open,
       tone: 'bg-high',
       rule: 'OFFER_STATUS_CONFLICT',
       issues: b.offer_conflicts_open,
+      actionLabel: (n) => `Fix ${num(n)} conflicts →`,
     },
     {
-      label: 'Offer log: confirmed accepted',
-      hint: 'Hires supported by an accepted offer (or resolved as Hired).',
+      label: 'Confirmed accepted offers',
+      hint: 'Hires backed by an accepted offer (or confirmed as Hired).',
       value: b.offer_log_accepted,
     },
     {
-      label: 'Due to have started by report date',
-      hint: 'Accepted offers whose start_date is on or before the as-of date (excludes future starts).',
+      label: 'Due to have started',
+      hint: 'Accepted offers whose start date is on or before the report date (excludes future starts).',
       value: b.due_to_start,
     },
     {
-      label: 'Confirmed started in HR',
-      hint: 'Accepted offers due to have started that match a Hire event in people_events.csv.',
+      label: 'Recorded in HR system',
+      hint: 'Accepted offers due to have started that already appear as a Hire in HR records.',
       value: b.hr_confirmed,
       tone: 'bg-ok',
       rule: 'ACCEPTED_NOT_IN_HR',
       issues: b.due_to_start - b.hr_confirmed,
+      actionLabel: (n) => `Fix ${num(n)} missing →`,
     },
   ]
 }
@@ -50,7 +60,7 @@ function stepColumns(canReview: boolean, max: number): Column<Step>[] {
   const cols: Column<Step>[] = [
     {
       key: 'label',
-      header: 'Reconciliation step',
+      header: 'Stage',
       render: (s) => <Hint hint={s.hint}>{s.label}</Hint>,
       className: 'whitespace-nowrap',
     },
@@ -60,18 +70,18 @@ function stepColumns(canReview: boolean, max: number): Column<Step>[] {
       render: (s) => <Bar value={s.value} max={max} tone={s.tone} label={s.label} />,
       className: 'w-[45%] align-middle',
     },
-    { key: 'value', header: 'Hires', align: 'right', render: (s) => num(s.value), className: 'w-24' },
+    { key: 'value', header: 'Count', align: 'right', render: (s) => num(s.value), className: 'w-24' },
   ]
   if (canReview)
     cols.push({
       key: 'action',
       header: '',
       align: 'right',
-      className: 'w-40',
+      className: 'w-44 whitespace-nowrap',
       render: (s) =>
         s.rule && s.issues ? (
           <Link to={`/reconciliation?rule=${s.rule}`} className={link}>
-            Review {num(s.issues)} →
+            {s.actionLabel ? s.actionLabel(s.issues) : `Review ${num(s.issues)} →`}
           </Link>
         ) : null,
     })
@@ -133,7 +143,7 @@ export default function OverviewPage() {
               items={[
                 [num(openTotal), 'open issues'],
                 [num(k.open_issues.critical), 'critical'],
-                [`${num(k.overdue_seats)} of ${num(k.open_seats)}`, 'open seats past target'],
+                [`${num(k.overdue_seats)} of ${num(k.open_seats)}`, <Hint key="overdue" hint={PLAN_HINTS.overdue}>open seats past target</Hint>],
               ]}
             />
           )

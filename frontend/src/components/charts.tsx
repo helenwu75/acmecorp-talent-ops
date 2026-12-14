@@ -195,7 +195,7 @@ export function CountButton({
         active ? 'border-accent bg-accent-soft' : 'border-rule bg-panel',
       )}
     >
-      {hovered && <ChartTip>{share}% of peak stage</ChartTip>}
+      {hovered && <ChartTip>{share}% of largest stage</ChartTip>}
       <span className="truncate text-[12px] text-muted">{label}</span>
       <span className="text-[18px] leading-none tabular">{num(value)}</span>
       <div className="h-2 w-full bg-sunk" aria-hidden>

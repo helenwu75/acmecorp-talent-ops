@@ -13,70 +13,70 @@ RULES = {
         "critical",
         "Hiring outcome",
         "Recruiting Ops",
-        "The pipeline and offer log record different outcomes for the same offer.",
+        "Recruiting and the offer log show different outcomes.",
     ),
     "HR_HIRE_ATS_CONFLICT": (
         "Hired in HR, still open in recruiting",
         "critical",
         "Hiring outcome",
         "People Ops",
-        "HR has a hire record, but recruiting doesn't show the candidate as hired.",
+        "HR recorded a hire, but recruiting still shows the candidate as open.",
     ),
     "ACCEPTED_NOT_IN_HR": (
         "Accepted offer missing from HR",
         "high",
         "Hiring outcome",
         "People Ops",
-        "The start date has passed, but HR has no hire record.",
+        "Start date has passed, but no hire appears in HR.",
     ),
     "LETTER_TERM_MISMATCH": (
         "Offer letter term missing from offer record",
         "high",
         "Offer terms",
         "Compensation",
-        "The signed letter has a term the offer log is missing or records differently.",
+        "Signed offer letter differs from the offer log.",
     ),
     "BONUS_TERMS_CONFLICT": (
         "Bonus terms disagree",
         "medium",
         "Offer terms",
         "Compensation",
-        "The bonus percentage in the offer details doesn't match the bonus target.",
+        "Bonus target doesn't match the percentage in offer notes.",
     ),
     "OFFER_DATE_MISMATCH": (
         "Offer date mismatch",
         "medium",
         "Dates",
         "Recruiting Ops",
-        "The pipeline and offer log have different offer dates.",
+        "Recruiting and the offer log have different offer dates.",
     ),
     "CLOSE_BEFORE_OFFER": (
         "Offer closed before it was sent",
         "high",
         "Dates",
         "Recruiting Ops",
-        "The offer is marked closed before the date it was sent.",
+        "Offer close date is earlier than the date sent.",
     ),
     "STALE_NEGOTIATION": (
         "Offer negotiation overdue",
         "medium",
         "Dates",
         "Recruiting Ops",
-        "The offer has been in negotiation for more than 14 days.",
+        "Offer has been in negotiation for over 14 days.",
     ),
     "STAGE_AGE_INVALID": (
         "Stage age exceeds process age",
         "low",
         "Dates",
         "Recruiting Ops",
-        "Days in the current stage is higher than total days in process.",
+        "Stage time is longer than total time in process.",
     ),
     "MISSING_EXIT_REASON": (
         "Missing exit reason",
         "low",
         "Process data",
         "Recruiting Ops",
-        "The candidate was rejected or withdrew, but no reason is recorded.",
+        "Candidate left the process with no reason recorded.",
     ),
 }
 
@@ -177,7 +177,7 @@ def offer_status_conflicts(data: SourceData) -> list[dict[str, Any]]:
                 candidate["candidate_id"],
                 candidate,
                 title=(
-                    f"Pipeline says {candidate['disposition']}; offer log says "
+                    f"Recruiting shows {candidate['disposition']}, offer log shows "
                     f"{offer['offer_status']}"
                 ),
                 evidence=[
@@ -236,7 +236,7 @@ def hr_hire_ats_conflicts(data: SourceData) -> list[dict[str, Any]]:
                     "employee",
                     employee["employee_id"],
                     candidate,
-                    title=f"HR records a hire; recruiting shows {candidate['disposition']}",
+                    title=f"Hired in HR, still {candidate['disposition']} in recruiting",
                     candidate_id=candidate["candidate_id"],
                     evidence=[
                         _evidence(
@@ -322,7 +322,7 @@ def accepted_not_in_hr(
                 offer["offer_id"],
                 candidate,
                 candidate_id=candidate_id,
-                title="Accepted offer has no linked HR hire event",
+                title="Accepted offer not found in HR",
                 evidence=[
                     _evidence(
                         "Offer status",
@@ -452,7 +452,7 @@ def letter_term_mismatches(data: SourceData) -> list[dict[str, Any]]:
                     candidate,
                     candidate_id=candidate_id,
                     term="variable_comp",
-                    title="Variable compensation terms differ between signed letter and offer log",
+                    title="Bonus or commission differs from signed letter",
                     evidence=[
                         _evidence("Offer letter variable plan", letter_value, letter_source),
                         _evidence("Offer log variable plan", csv_value, offer_source),
@@ -558,8 +558,8 @@ def bonus_terms_conflicts(data: SourceData) -> list[dict[str, Any]]:
                 offer["offer_id"],
                 candidate,
                 title=(
-                    f"Commission detail says up to {detail_pct}%; "
-                    f"bonus target is {offer['bonus_target_pct']}%"
+                    f"Bonus target ({offer['bonus_target_pct']}%) disagrees with "
+                    f"offer notes ({detail_pct}%)"
                 ),
                 evidence=[
                     _evidence(
@@ -609,7 +609,7 @@ def offer_date_mismatches(data: SourceData) -> list[dict[str, Any]]:
                 "offer",
                 offer["offer_id"],
                 candidate,
-                title="Pipeline offer date differs from offer log",
+                title="Offer date differs between recruiting and offer log",
                 evidence=[
                     _evidence(
                         "Pipeline offer-extended date",
@@ -703,7 +703,7 @@ def close_before_offer(data: SourceData) -> list[dict[str, Any]]:
                 "candidate",
                 candidate["candidate_id"],
                 candidate,
-                title="Pipeline offer closes before it is extended",
+                title="Offer closed before it was sent",
                 evidence=evidence,
                 options=options,
                 allows_custom_value=True,
@@ -773,7 +773,7 @@ def stage_age_invalid(data: SourceData) -> list[dict[str, Any]]:
                 "candidate",
                 candidate["candidate_id"],
                 candidate,
-                title="Days in current stage exceed total days in process",
+                title="Time in stage exceeds total time in process",
                 evidence=[
                     _evidence(
                         "Days in current stage",

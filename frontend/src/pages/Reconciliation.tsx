@@ -155,7 +155,7 @@ function BulkResolve({ rule }: { rule: string }) {
             <span className="font-medium">
               Resolve {num(count)} open issues with “{chosen}”
             </span>
-            <span className="text-[12px] text-muted">Each change is logged individually in the decision log</span>
+            <span className="text-[12px] text-muted">Logged in the decision log</span>
           </div>
           <ul className="grid gap-1 text-[12px] text-ink-2 sm:grid-cols-2">
             {issues.slice(0, 6).map((item) => (
@@ -165,7 +165,7 @@ function BulkResolve({ rule }: { rule: string }) {
               </li>
             ))}
           </ul>
-          {count > 6 && <p className="text-[12px] text-muted">and {num(count - 6)} more open issues in this check</p>}
+          {count > 6 && <p className="text-[12px] text-muted">+{num(count - 6)} more</p>}
           <div className="flex flex-wrap gap-2 pt-1">
             <Button
               variant="primary"

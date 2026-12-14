@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "cognition-talent-ops"
 version = "0.1.0"
-description = "Backend API for Cognition Talent Ops"
+description = "Backend API for AcmeCorp Talent Ops"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi==0.167.0",

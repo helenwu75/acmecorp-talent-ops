@@ -22,12 +22,12 @@ function hireSteps(b: HireBridge): Step[] {
   return [
     {
       label: 'Marked hired in recruiting',
-      hint: 'Candidates marked as Hired in the recruiting pipeline.',
+      hint: 'Candidates marked Hired in recruiting.',
       value: b.pipeline_hired,
     },
     {
       label: 'Offer not actually accepted',
-      hint: 'Marked hired in recruiting, but the offer log shows Declined, Withdrawn, or Negotiating.',
+      hint: 'Marked hired in recruiting, but offer was Declined, Withdrawn, or Negotiating.',
       value: b.offer_conflicts_open,
       tone: 'bg-high',
       rule: 'OFFER_STATUS_CONFLICT',
@@ -36,17 +36,17 @@ function hireSteps(b: HireBridge): Step[] {
     },
     {
       label: 'Confirmed accepted offers',
-      hint: 'Hires backed by an accepted offer (or confirmed as Hired).',
+      hint: 'Hires backed by an accepted offer.',
       value: b.offer_log_accepted,
     },
     {
       label: 'Due to have started',
-      hint: 'Accepted offers whose start date is on or before the report date (excludes future starts).',
+      hint: 'Accepted offers with a start date on or before the report date.',
       value: b.due_to_start,
     },
     {
       label: 'Recorded in HR system',
-      hint: 'Accepted offers due to have started that already appear as a Hire in HR records.',
+      hint: 'Due-to-start hires confirmed in HR records.',
       value: b.hr_confirmed,
       tone: 'bg-ok',
       rule: 'ACCEPTED_NOT_IN_HR',

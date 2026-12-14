@@ -49,7 +49,11 @@ function terms(offer: Offer, letter: Letter | null): Term[] {
       term: 'Variable pay',
       offer: om('commission_plan') ? <Restricted /> : variable(offer.commission_plan, offer.commission_detail),
       letter: !letter ? '—' : lm('variable_text') ? <Restricted /> : variable(letter.variable_label, letter.variable_text),
-      differs: !!letter && !om('commission_plan') && !lm('variable_text') && norm(offer.commission_plan) === null && norm(letter.variable_label) !== null,
+      differs:
+        !!letter &&
+        !om('commission_plan') &&
+        !lm('variable_text') &&
+        (norm(offer.commission_plan) !== norm(letter.variable_label) || norm(offer.commission_detail) !== norm(letter.variable_text)),
     },
     term('OTE', offer.ote_usd, letter?.ote_usd, money, om('ote_usd'), lm('ote_usd'), letter, true),
     term('Equity', offer.equity_grant_usd, letter?.equity_usd, money, om('equity_grant_usd'), lm('equity_usd'), letter, true),

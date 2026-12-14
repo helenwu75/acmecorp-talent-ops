@@ -500,7 +500,7 @@ def test_role_scope_and_masking(client: TestClient):
 
 def test_meta_and_reports_are_available(client: TestClient):
     meta = client.get("/api/meta").json()
-    assert meta["product"] == "Cognition Talent Ops"
+    assert meta["product"] == "AcmeCorp Talent Ops"
     assert meta["as_of_date"] == "2025-05-31"
     assert len(meta["sources"]) == 12
     with (REPO_ROOT / "data" / "recruiting_pipeline.csv").open(

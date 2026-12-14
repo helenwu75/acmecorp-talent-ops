@@ -11,8 +11,17 @@ type Row = { kind: 'dept'; d: DeptPlan; c: DeptCounts; budgetMasked: boolean } |
 
 const dash = <span className="text-muted">—</span>
 
-function columns(plan: HiringPlan, total: DeptCounts, linkLevels: boolean): Column<Row>[] {
-  const t = plan.totals
+interface FooterTotals {
+  approved: number
+  filled: number
+  open: number
+  overdue_open: number
+  starting: number
+  interviewing: number
+  per_seat: number | null
+}
+
+function columns(total: FooterTotals, linkLevels: boolean): Column<Row>[] {
   return [
     {
       key: 'seat',
@@ -60,16 +69,16 @@ function columns(plan: HiringPlan, total: DeptCounts, linkLevels: boolean): Colu
           <span className="whitespace-nowrap tabular">{date(x.r.target_start_date)}</span>
         ) : null,
     },
-    { key: 'approved', header: 'Approved', align: 'right', render: (x) => num(x.kind === 'dept' ? x.d.approved : x.r.approved), footer: num(t.approved) },
+    { key: 'approved', header: 'Approved', align: 'right', render: (x) => num(x.kind === 'dept' ? x.d.approved : x.r.approved), footer: num(total.approved) },
     {
       key: 'filled',
       header: 'Filled',
       hint: PLAN_HINTS.filled,
       align: 'right',
       render: (x) => num(x.kind === 'dept' ? x.d.filled : x.r.filled),
-      footer: num(t.filled),
+      footer: num(total.filled),
     },
-    { key: 'open', header: 'Open', align: 'right', render: (x) => num(x.kind === 'dept' ? x.d.open : x.r.open), footer: num(t.open) },
+    { key: 'open', header: 'Open', align: 'right', render: (x) => num(x.kind === 'dept' ? x.d.open : x.r.open), footer: num(total.open) },
     {
       key: 'overdue',
       header: 'Past target',
@@ -144,14 +153,28 @@ export default function HiringPlanPage() {
       <QueryState query={query} rows={14}>
         {(plan) => {
           const budgetMasked = plan.rows.some((r) => r.masked.includes('annual_budget_usd'))
-          const { rows: deptCounts, total } = planByDepartment(plan)
+          const { rows: deptCounts } = planByDepartment(plan)
+          const visibleLevels: PlanRow[] = []
           const rows: Row[] = plan.by_department
             .filter((d) => !department || d.department === department)
             .flatMap((d) => {
               const levels = plan.rows.filter((r) => r.department === d.department && (!status || r.status === status))
               if (status && levels.length === 0) return []
+              visibleLevels.push(...levels)
               return [{ kind: 'dept' as const, d, c: deptCounts.find((c) => c.department === d.department)!, budgetMasked }, ...levels.map((r) => ({ kind: 'row' as const, r }))]
             })
+          const openSum = visibleLevels.reduce((sum, r) => sum + r.open, 0)
+          const startingSum = visibleLevels.reduce((sum, r) => sum + r.accepted_future_starts, 0)
+          const interviewingSum = visibleLevels.reduce((sum, r) => sum + r.active_candidates, 0)
+          const footerTotal: FooterTotals = {
+            approved: visibleLevels.reduce((sum, r) => sum + r.approved, 0),
+            filled: visibleLevels.reduce((sum, r) => sum + r.filled, 0),
+            open: openSum,
+            overdue_open: visibleLevels.reduce((sum, r) => sum + (r.overdue ? r.open : 0), 0),
+            starting: startingSum,
+            interviewing: interviewingSum,
+            per_seat: openSum ? (startingSum + interviewingSum) / openSum : null,
+          }
           return (
             <>
               <div className="flex flex-wrap items-end gap-3">
@@ -206,7 +229,7 @@ export default function HiringPlanPage() {
               </Panel>
               <Panel>
                 <DataTable
-                  columns={columns(plan, total, linkLevels)}
+                  columns={columns(footerTotal, linkLevels)}
                   rows={rows}
                   rowKey={(x) => (x.kind === 'dept' ? x.d.department : `${x.r.department}-${x.r.level}`)}
                   rowClassName={(x) => x.kind === 'dept' && 'bg-sunk font-medium'}

@@ -1,1 +1,1 @@
-"""Cognition Talent Ops API."""
+"""AcmeCorp Talent Ops API."""

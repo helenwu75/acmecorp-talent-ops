@@ -1,5 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query'
-import { useMemo, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { sourceLabel } from '../format'
 import { buttonClass, cell, cx, th, type ButtonVariant } from './styles'
 import type { IssueStatus, PlanStatus, Severity, SourceRef, TrustedStatus } from '../types'
@@ -43,20 +43,37 @@ export function Hint({
   align?: 'left' | 'right'
   focusable?: boolean
 }) {
+  const triggerRef = useRef<HTMLSpanElement>(null)
+  const [pos, setPos] = useState<{ top: number; left: number; right: number } | null>(null)
+
+  const open = () => {
+    const rect = triggerRef.current?.getBoundingClientRect()
+    if (!rect) return
+    setPos({ top: rect.bottom + 6, left: rect.left, right: window.innerWidth - rect.right })
+  }
+  const close = () => setPos(null)
+
   return (
-    <span className="group/hint relative inline-flex">
+    <span
+      ref={triggerRef}
+      onMouseEnter={open}
+      onMouseLeave={close}
+      onFocus={open}
+      onBlur={close}
+      className="relative inline-flex"
+    >
       <span tabIndex={focusable ? 0 : undefined} className="cursor-help underline decoration-control/60 decoration-dotted underline-offset-[3px] outline-none focus-visible:text-accent">
         {children}
       </span>
-      <span
-        role="tooltip"
-        className={cx(
-          'pointer-events-none invisible absolute top-full z-30 mt-1.5 w-max max-w-[280px] bg-button px-2.5 py-1.5 text-left text-[12px] leading-[1.4] font-normal tracking-normal whitespace-normal text-white opacity-0 transition-opacity duration-100 group-hover/hint:visible group-hover/hint:opacity-100 group-focus-within/hint:visible group-focus-within/hint:opacity-100',
-          align === 'right' ? 'right-0' : 'left-0',
-        )}
-      >
-        {hint}
-      </span>
+      {pos && (
+        <span
+          role="tooltip"
+          style={align === 'right' ? { top: pos.top, right: pos.right } : { top: pos.top, left: pos.left }}
+          className="pointer-events-none fixed z-50 w-max max-w-[280px] bg-button px-2.5 py-1.5 text-left text-[12px] leading-[1.4] font-normal tracking-normal whitespace-normal text-white shadow-sm"
+        >
+          {hint}
+        </span>
+      )}
     </span>
   )
 }
@@ -195,9 +212,41 @@ export function DataTable<T>({
     })
   }, [rows, columns, sort])
   const hasFooter = columns.some((c) => c.footer !== undefined)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const [scrollEdge, setScrollEdge] = useState({ left: false, right: false })
+
+  const updateScroll = useCallback(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    const left = el.scrollLeft > 2
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
+    setScrollEdge((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
+  }, [])
+
+  useEffect(() => {
+    updateScroll()
+    const el = scrollerRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updateScroll)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [updateScroll, sorted.length, columns.length])
 
   return (
-    <div className="overflow-x-auto">
+    <div className="relative">
+      {scrollEdge.left && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 z-10 w-5 bg-gradient-to-r from-ink/10 to-transparent"
+        />
+      )}
+      {scrollEdge.right && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 right-0 z-10 w-5 bg-gradient-to-l from-ink/10 to-transparent"
+        />
+      )}
+      <div ref={scrollerRef} onScroll={updateScroll} className="overflow-x-auto">
       <table className="w-full border-collapse">
         {caption && <caption className="border-b border-rule px-3 py-2 text-left text-[12px] text-muted">{caption}</caption>}
         <thead>
@@ -255,6 +304,7 @@ export function DataTable<T>({
           </tfoot>
         )}
       </table>
+      </div>
     </div>
   )
 }

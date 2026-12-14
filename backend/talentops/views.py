@@ -410,7 +410,8 @@ def overview(
     offer_log_accepted = [
         offer
         for offer in data.tables[OFFER_FILE]
-        if offer["candidate_id"] in candidate_ids and offer["offer_status"] == "Accepted"
+        if offer["candidate_id"] in candidate_ids
+        and statuses.get(offer["candidate_id"]) == "Hired"
     ]
     due_to_start = sum(
         (start_date := _as_date(offer["start_date"])) is not None
@@ -487,6 +488,13 @@ def issue_list(
             severity: sum(issue["severity"] == severity for issue in scoped)
             for severity in SEVERITY_ORDER
         },
+        "open_by_severity": {
+            severity: sum(
+                issue["severity"] == severity and issue["status"] == "open"
+                for issue in scoped
+            )
+            for severity in SEVERITY_ORDER
+        },
         "by_rule": {
             rule: sum(issue["rule"] == rule for issue in scoped) for rule in RULES
         },
@@ -546,7 +554,7 @@ def candidates(
     for candidate in _candidate_rows(data, viewer):
         summary = candidate_summary(data, candidate, statuses, scoped_issues)
         matched = (
-            ("q", lambda value: value.lower() in candidate["candidate_name"].lower() or value.lower() in candidate["candidate_id"].lower()),
+            ("q", lambda value: value.lower() in candidate["candidate_name"].lower() or value.lower() in candidate["candidate_id"].lower() or value.lower() in candidate["role"].lower()),
             ("department", lambda value: candidate["department"] == value),
             ("level", lambda value: candidate["level"] == value),
             ("stage", lambda value: candidate["current_stage"] == value),
@@ -793,7 +801,7 @@ def people(
         ):
             continue
         query = filters.get("q")
-        if query and query.lower() not in row["employee_name"].lower() and query.lower() not in row["employee_id"].lower():
+        if query and query.lower() not in row["employee_name"].lower() and query.lower() not in row["employee_id"].lower() and query.lower() not in row["role"].lower():
             continue
         event = {
             "employee_id": row["employee_id"],
@@ -908,7 +916,7 @@ def reports(
             "median_days_in_stage": median(
                 row["days_in_current_stage"] for row in records
             ),
-            "over_21_days": sum(row["days_in_current_stage"] > 21 for row in records),
+            "over_21_days": sum(row["days_in_current_stage"] >= 21 for row in records),
         }
         for department, records in sorted(aging_groups.items())
     ]
@@ -974,7 +982,7 @@ def reports(
     ]
     stage_age_failures = sum(
         row["days_in_current_stage"] > row["total_days_in_process"]
-        for row in pipeline
+        for row in active
     )
     offer_date_failures = sum(
         bool(row["offer_extended_date"])
@@ -984,9 +992,9 @@ def reports(
     withdrawal_records = [row for row in pipeline if row["disposition"] == "Withdrew"]
     source_checks = [
         {
-            "check": "Stage age exceeds total process age",
+            "check": "Active candidates with stage age > process age",
             "failing": stage_age_failures,
-            "total": len(pipeline),
+            "total": len(active),
         },
         {
             "check": "Offer date differs between pipeline and offer log",
@@ -1054,7 +1062,7 @@ def meta(data: SourceData, as_of_date: date) -> dict[str, Any]:
         if row["department"] and row["level"]:
             plan_levels_by_department[row["department"]].add(row["level"])
     return {
-        "product": "Cognition Talent Ops",
+        "product": "AcmeCorp Talent Ops",
         "as_of_date": as_of_date.isoformat(),
         "roles": [
             {

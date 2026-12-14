@@ -13,15 +13,19 @@ const ERROR_COLUMNS: Column<UploadError & { i: number }>[] = [
   { key: 'message', header: 'Problem', render: (e) => e.message },
 ]
 
-function IssueLinks({ ids }: { ids: string[] }) {
+function IssueLinks({ ids, linked = true }: { ids: string[]; linked?: boolean }) {
   if (ids.length === 0) return <p className="text-muted">None</p>
   return (
     <ul className="space-y-1">
       {ids.slice(0, 12).map((id) => (
         <li key={id}>
-          <Link to={`/reconciliation/${encodeURIComponent(id)}?status=all`} className="font-mono text-[12px] text-accent underline-offset-4 hover:underline">
-            {id}
-          </Link>
+          {linked ? (
+            <Link to={`/reconciliation/${encodeURIComponent(id)}?status=all`} className="font-mono text-[12px] text-accent underline-offset-4 hover:underline">
+              {id}
+            </Link>
+          ) : (
+            <span className="font-mono text-[12px] text-ink-2">{id}</span>
+          )}
         </li>
       ))}
       {ids.length > 12 && <li className="text-muted">+{ids.length - 12} more</li>}
@@ -125,7 +129,7 @@ export default function SourcesPage() {
               <div className="mb-2 font-medium">
                 Cleared <span className="font-mono text-[12px] text-muted">{upload.data.cleared.length}</span>
               </div>
-              <IssueLinks ids={upload.data.cleared} />
+              <IssueLinks ids={upload.data.cleared} linked={false} />
             </div>
           </Panel>
         </Section>

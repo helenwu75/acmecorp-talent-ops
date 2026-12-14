@@ -66,7 +66,7 @@ The included `Dockerfile` builds the frontend and serves both the API and UI on 
 
 1. Connect this repository on [Render](https://render.com) or [Railway](https://railway.app) as a new Web Service.
 2. Select **Docker** (auto-detected from `Dockerfile`).
-3. Deploy — no external database or required environment variables are needed for demo mode.
+3. Deploy — demo mode runs on synthetic sample data with no external database required. For any deployment using real employee data, set `AUTH_MODE=token` and a strong `AUTH_SECRET` so unauthenticated requests are rejected.
 
 ## Tests
 

@@ -195,7 +195,7 @@ export default function HiringPlanPage() {
               <Panel className="space-y-3 px-4 py-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
                   <h2 className="text-[15px] font-medium">Seats by department</h2>
-                  <Legend items={[['bg-ink', 'Filled'], ['bg-rule-strong', 'Open'], ['bg-high', 'Open, past target']]} />
+                  <Legend items={[['bg-ok', 'Filled'], ['bg-rule-strong', 'Open'], ['bg-high', 'Open, past target']]} />
                 </div>
                 <div className="space-y-2">
                   {plan.by_department.map((d) => {
@@ -214,7 +214,7 @@ export default function HiringPlanPage() {
                         <StackedBar
                           max={max}
                           parts={[
-                            { value: d.filled, tone: 'bg-ink', label: 'filled' },
+                            { value: d.filled, tone: 'bg-ok', label: 'filled' },
                             { value: c.open - c.overdue_open, tone: 'bg-rule-strong', label: 'open' },
                             { value: c.overdue_open, tone: 'bg-high', label: 'open, past target' },
                           ]}

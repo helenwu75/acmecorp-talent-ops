@@ -69,7 +69,7 @@ export function Hint({
         <span
           role="tooltip"
           style={align === 'right' ? { top: pos.top, right: pos.right } : { top: pos.top, left: pos.left }}
-          className="pointer-events-none fixed z-50 w-max max-w-[280px] bg-button px-2.5 py-1.5 text-left text-[12px] leading-[1.4] font-normal tracking-normal whitespace-normal text-white shadow-sm"
+          className="pointer-events-none fixed z-50 w-max max-w-[280px] bg-ink px-2.5 py-1.5 text-left text-[12px] leading-[1.4] font-normal tracking-normal whitespace-normal text-paper shadow-sm"
         >
           {hint}
         </span>

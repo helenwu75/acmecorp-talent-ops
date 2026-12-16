@@ -29,7 +29,7 @@ function hireSteps(b: HireBridge): Step[] {
       label: 'Offer not actually accepted',
       hint: 'Marked hired in recruiting, but offer was Declined, Withdrawn, or Negotiating.',
       value: b.offer_conflicts_open,
-      tone: 'bg-high',
+      tone: 'bg-crit',
       rule: 'OFFER_STATUS_CONFLICT',
       issues: b.offer_conflicts_open,
       actionLabel: (n) => `Fix ${num(n)} conflicts →`,

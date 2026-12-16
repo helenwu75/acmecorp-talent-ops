@@ -150,8 +150,8 @@ export default function PeoplePage() {
                 <MonthlyBars
                   months={byMonth(data.events)}
                   series={[
-                    { label: 'Hires', tone: 'bg-accent' },
-                    { label: 'Exits', tone: 'bg-control' },
+                    { label: 'Hires', tone: 'bg-ok' },
+                    { label: 'Exits', tone: 'bg-crit' },
                   ]}
                 />
               </Panel>

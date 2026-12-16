@@ -9,7 +9,7 @@ export const td = cx(cell, 'border-b border-rule')
 export const tdNum = cx(td, 'text-right tabular')
 
 const BUTTON = {
-  primary: 'bg-button text-white hover:bg-black disabled:bg-rule-strong disabled:text-muted',
+  primary: 'bg-button text-button-ink hover:bg-ink disabled:bg-rule-strong disabled:text-muted',
   secondary: 'border border-ink text-ink hover:bg-ink hover:text-paper disabled:border-rule-strong disabled:bg-transparent disabled:text-muted',
   ghost: 'text-ink-2 underline-offset-4 hover:text-ink hover:underline disabled:text-muted',
 }

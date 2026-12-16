@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, useLocation } from 'react-router'
 import { date } from '../format'
 import type { IssueList, PageId, RoleId } from '../types'
@@ -43,6 +43,42 @@ function ViewAs() {
       {role === 'hiring_manager' && (
         <Select label="Manager" value={manager ?? managers[0] ?? ''} onChange={(e) => setManager(e.target.value)} options={managers} />
       )}
+    </div>
+  )
+}
+
+function ThemeToggle() {
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  const apply = (nextDark: boolean) => {
+    setDark(nextDark)
+    document.documentElement.classList.toggle('dark', nextDark)
+    try {
+      window.localStorage.setItem('acmecorp.theme', nextDark ? 'dark' : 'light')
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return (
+    <div className="mt-3 flex items-center justify-between gap-2">
+      <span className="text-[12px] text-muted">Theme</span>
+      <div role="group" aria-label="Theme" className="inline-flex border border-rule bg-panel text-[12px]">
+        <button
+          type="button"
+          aria-pressed={!dark}
+          onClick={() => apply(false)}
+          className={cx('px-2 py-0.5 transition-colors', !dark ? 'bg-ink text-paper' : 'text-muted hover:text-ink')}
+        >
+          Light
+        </button>
+        <button
+          type="button"
+          aria-pressed={dark}
+          onClick={() => apply(true)}
+          className={cx('px-2 py-0.5 transition-colors', dark ? 'bg-ink text-paper' : 'text-muted hover:text-ink')}
+        >
+          Dark
+        </button>
+      </div>
     </div>
   )
 }
@@ -93,6 +129,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </nav>
         <div className="border-t border-rule px-6 py-3 lg:mt-auto lg:border-t-0 lg:pt-4 lg:pb-8">
           <ViewAs />
+          <ThemeToggle />
           {meta.data && <p className="mt-3 text-[12px] text-muted">As of {date(meta.data.as_of_date)}</p>}
         </div>
       </aside>

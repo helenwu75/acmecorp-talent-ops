@@ -47,25 +47,14 @@ function ViewAs() {
   )
 }
 
-function ThemeToggle() {
-  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
-  const toggle = () => {
-    const nextDark = !dark
-    setDark(nextDark)
-    document.documentElement.classList.toggle('dark', nextDark)
-    try {
-      window.localStorage.setItem('acmecorp.theme', nextDark ? 'dark' : 'light')
-    } catch {
-      // ignore storage errors
-    }
-  }
+function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={dark}
       aria-label="Dark mode"
-      onClick={toggle}
+      onClick={onToggle}
       className="group inline-flex items-center gap-2 text-[12px] text-muted transition-colors hover:text-ink"
     >
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden className={cx('size-3.5 transition-colors', !dark && 'text-ink')}>
@@ -98,19 +87,35 @@ export default function Layout({ children }: { children: ReactNode }) {
   const meta = useMeta()
   const pages = usePages()
   const { pathname } = useLocation()
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  const toggleTheme = () => {
+    const nextDark = !dark
+    setDark(nextDark)
+    document.documentElement.classList.toggle('dark', nextDark)
+    try {
+      window.localStorage.setItem('acmecorp.theme', nextDark ? 'dark' : 'light')
+    } catch {
+      // ignore storage errors
+    }
+  }
   const nav = pages ? NAV.filter((n) => pages.includes(n.page)) : []
   const current = pageFor(pathname)
   const blocked = pages && current && !pages.includes(current)
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
       <aside className="border-b border-rule lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-r lg:border-b-0">
-        <Link to="/" aria-label="AcmeCorp Talent Ops" className="flex items-center gap-3 px-6 pt-5 pb-4 lg:pt-10 lg:pb-8">
-          <Logomark className="size-7 shrink-0 text-ink" />
-          <span className="flex flex-col leading-tight">
-            <span className="text-[16px] font-semibold tracking-[-0.02em]">AcmeCorp</span>
-            <span className="text-[11px] font-medium tracking-[0.02em] text-muted">Talent Ops</span>
-          </span>
-        </Link>
+        <div className="flex items-center justify-between gap-2 px-6 pt-5 pb-4 lg:pt-10 lg:pb-8">
+          <Link to="/" aria-label="AcmeCorp Talent Ops" className="flex items-center gap-3">
+            <Logomark className="size-7 shrink-0 text-ink" />
+            <span className="flex flex-col leading-tight">
+              <span className="text-[16px] font-semibold tracking-[-0.02em]">AcmeCorp</span>
+              <span className="text-[11px] font-medium tracking-[0.02em] text-muted">Talent Ops</span>
+            </span>
+          </Link>
+          <div className="lg:hidden">
+            <ThemeToggle dark={dark} onToggle={toggleTheme} />
+          </div>
+        </div>
         <nav aria-label="Main" className="flex gap-5 overflow-x-auto px-6 pb-3 lg:flex-col lg:gap-0 lg:overflow-visible lg:pb-0">
           {nav.map((item) => (
             <NavLink
@@ -136,10 +141,10 @@ export default function Layout({ children }: { children: ReactNode }) {
           {meta.data && <p className="mt-3 text-[12px] text-muted">As of {date(meta.data.as_of_date)}</p>}
         </div>
       </aside>
-      <main className="min-w-0 px-5 pt-4 pb-6 lg:px-12 lg:pt-6 lg:pb-10">
+      <main className="min-w-0 px-5 py-6 lg:px-12 lg:pt-6 lg:pb-10">
         <div className="mx-auto max-w-[1280px]">
-          <div className="mb-3 flex justify-end">
-            <ThemeToggle />
+          <div className="mb-3 hidden justify-end lg:flex">
+            <ThemeToggle dark={dark} onToggle={toggleTheme} />
           </div>
           {blocked ? <Navigate to={nav[0]?.to ?? '/'} replace /> : pages ? children : null}
         </div>

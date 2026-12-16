@@ -64,7 +64,7 @@ function ThemeToggle() {
       type="button"
       role="switch"
       aria-checked={dark}
-      aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+      aria-label="Dark mode"
       onClick={toggle}
       className="group inline-flex items-center gap-2 text-[12px] text-muted transition-colors hover:text-ink"
     >
@@ -72,15 +72,10 @@ function ThemeToggle() {
         <circle cx="8" cy="8" r="3" />
         <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" strokeLinecap="round" />
       </svg>
-      <span
-        className={cx(
-          'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors',
-          dark ? 'border-rule-strong bg-sunk' : 'border-rule-strong bg-sunk',
-        )}
-      >
+      <span className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-rule-strong bg-sunk transition-colors forced-colors:border-[CanvasText]">
         <span
           className={cx(
-            'inline-block size-3.5 rounded-full bg-ink transition-transform duration-150',
+            'inline-block size-3.5 rounded-full bg-ink transition-transform duration-150 forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-[CanvasText]',
             dark ? 'translate-x-[17px]' : 'translate-x-[2px]',
           )}
         />
